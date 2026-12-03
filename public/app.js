@@ -415,6 +415,11 @@ function renderTopics(state) {
 }
 
 function renderSidebar(state) {
+  const mvpCard = document.querySelector('.mvp-card');
+  if (mvpCard) {
+    mvpCard.classList.toggle('hidden-during-chat', state.clock.isChatOpen);
+  }
+
   el.mvpContent.replaceChildren();
   const activeMvp = state.clock.isChatOpen ? state.liveMvp : state.latestMvpOfTheDay;
   const activeTopicTitle = state.clock.isChatOpen
@@ -452,7 +457,7 @@ function renderSidebar(state) {
     quote.textContent = `"${statement}"`;
 
     const score = document.createElement("strong");
-    score.style.color = "var(--amber)";
+    score.style.color = "var(--gold)";
     score.textContent = `👍 ${activeMvp.thumbsUp} Thumbs Up`;
 
     el.mvpContent.append(row, topicEl, quote, score);
