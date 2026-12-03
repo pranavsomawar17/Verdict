@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: verdict
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: node server.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENCRYPTION_KEY
+        generateValue: true
+      - key: APP_SESSION_SECRET
+        generateValue: true
+      - key: ARENA_TIMEZONE
+        value: Asia/Kolkata
+      - key: ALLOW_TIME_PREVIEW
+        value: "false"

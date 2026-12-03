@@ -1,0 +1,7 @@
+{
+  "provider": "Experiential Labs",
+  "model": "ergo-1.0",
+  "base_url": "https://api.experientiallabs.ai/v1",
+  "api_key_env": "EXPLABS_API_KEY",
+  "protocol": "openai-chat-completions"
+}

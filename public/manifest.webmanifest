@@ -1,0 +1,17 @@
+{
+  "name": "Verdict — 5–7 PM Debate Arena",
+  "short_name": "Verdict",
+  "description": "Open 2-hour anonymous debate game (5:00 PM – 7:00 PM) with topic voting and daily MVP.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0e14",
+  "theme_color": "#0b0e14",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
