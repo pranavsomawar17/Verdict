@@ -17,3 +17,9 @@ services:
         value: Asia/Kolkata
       - key: ALLOW_TIME_PREVIEW
         value: "false"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false

@@ -6,106 +6,55 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#0b0e14" />
+    <meta name="theme-color" content="#090c12" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>Verdict — 5–7 PM Anonymous Debate Arena</title>
+    <title>Verdict</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <div class="app-shell">
-      <header class="topbar">
-        <div class="brand">
-          <img src="/icon.svg" alt="Verdict logo" class="brand-logo" />
+    <!-- AUTHENTICATION GATE (shown when signed out) -->
+    <div id="login-page" class="login-page hidden">
+      <div class="login-card">
+        <div class="login-brand">
+          <img src="/icon.svg" alt="Verdict" class="login-logo" />
           <div>
             <h1>VERDICT</h1>
-            <p class="subtitle">2-Hour Open Anonymous Debate • 5:00 PM – 7:00 PM</p>
+            <p class="muted">2-hour open debate • 5:00 PM – 7:00 PM daily</p>
           </div>
         </div>
 
-        <div class="topbar-controls">
-          <div id="preview-controls" class="preview-controls hidden" title="Test phases anytime">
-            <span class="preview-label">Clock:</span>
-            <button class="chip-btn" data-preview="live-clock">Live</button>
-            <button class="chip-btn" data-preview="voting">Voting</button>
-            <button class="chip-btn" data-preview="live">5–7 PM</button>
-            <button class="chip-btn" data-preview="post-mvp">MVP</button>
-          </div>
+        <div id="auth-schedule-pill" class="schedule-pill">Loading schedule...</div>
 
-          <div id="auth-topbar-guest" class="auth-topbar-guest">
-            <button id="open-auth-btn" class="primary-btn compact-btn">Sign In with Email</button>
-          </div>
+        <div id="auth-error-banner" class="toast hidden"></div>
 
-          <div id="identity-pill" class="identity-pill hidden">
-            <span id="my-avatar" class="avatar-dot">?</span>
-            <div class="identity-meta">
-              <span class="identity-caption">Anonymous Nickname</span>
-              <strong id="my-nickname">Connecting...</strong>
-            </div>
-            <button id="reroll-nick-btn" class="ghost-btn" title="Generate random nickname">🎲</button>
-            <button id="edit-nick-btn" class="ghost-btn" title="Customize nickname">Edit</button>
-            <button id="logout-btn" class="ghost-btn" title="Sign out">Out</button>
-          </div>
-        </div>
-      </header>
+        <a id="google-signin-btn" href="/api/auth/google" class="google-btn">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+          </svg>
+          <span>Continue with Google</span>
+        </a>
+        <p id="google-config-note" class="muted tiny hidden">
+          Google Sign-In needs <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> configured on the server.
+        </p>
 
-      <div id="nick-editor" class="nick-editor hidden">
-        <form id="nick-form" class="nick-form">
-          <label for="nick-input">Choose your public nickname (email & real name stay private):</label>
-          <div class="nick-form-row">
-            <input
-              id="nick-input"
-              type="text"
-              maxlength="20"
-              minlength="2"
-              placeholder="e.g. SpicyFalcon"
-              required
-            />
-            <button type="submit" class="primary-btn">Save</button>
-            <button type="button" id="cancel-nick-btn" class="ghost-btn">Cancel</button>
-          </div>
-        </form>
-      </div>
-
-      <section class="hero-status">
-        <div class="status-left">
-          <div id="phase-badge" class="phase-badge">LOADING</div>
-          <h2 id="phase-headline">Loading Verdict schedule...</h2>
-          <p id="phase-subtext" class="phase-subtext"></p>
-        </div>
-        <div class="countdown-box">
-          <span id="countdown-label" class="countdown-label">TIME REMAINING</span>
-          <div id="countdown-clock" class="countdown-clock">--:--:--</div>
-          <span class="window-note">Daily Chat Window: 5:00 PM – 7:00 PM</span>
-        </div>
-      </section>
-
-      <div id="toast" class="toast hidden"></div>
-
-      <!-- EMAIL-ONLY ENCRYPTED AUTH CARD -->
-      <section id="auth-gate" class="panel auth-gate hidden">
-        <div class="auth-gate-header">
-          <div>
-            <span class="tag tag-hot">EMAIL-ONLY LOGIN • ZERO PHONE NUMBER</span>
-            <h3>Enter Verdict with Encrypted Email Auth</h3>
-            <p class="muted">
-              Your email is AES-256-GCM encrypted at rest and never shown to anyone. Only your anonymous nickname appears in the arena.
-            </p>
-          </div>
-        </div>
+        <div class="divider"><span>or use encrypted email</span></div>
 
         <div class="auth-tabs" role="tablist">
-          <button id="tab-register" type="button" class="auth-tab active">Create Account</button>
-          <button id="tab-login" type="button" class="auth-tab">Sign In</button>
+          <button id="login-tab-signin" type="button" class="auth-tab active">Sign In</button>
+          <button id="login-tab-register" type="button" class="auth-tab">Create Account</button>
         </div>
 
-        <form id="auth-form" class="auth-form">
-          <div class="form-field">
-            <label for="auth-email">Email ID (no phone number required)</label>
+        <form id="login-form" class="auth-form">
+          <div class="field">
+            <label for="login-email">Email ID (no phone number)</label>
             <input
-              id="auth-email"
+              id="login-email"
               type="email"
               autocomplete="email"
               placeholder="you@example.com"
@@ -113,45 +62,91 @@
             />
           </div>
 
-          <div class="form-field">
-            <label for="auth-password">Password (minimum 8 characters)</label>
+          <div class="field">
+            <label for="login-password">Password</label>
             <input
-              id="auth-password"
+              id="login-password"
               type="password"
               autocomplete="current-password"
               minlength="8"
               maxlength="128"
-              placeholder="••••••••"
+              placeholder="Minimum 8 characters"
               required
             />
           </div>
 
-          <div id="auth-nick-group" class="form-field">
-            <label for="auth-nickname">Public Nickname (optional — auto-generated if blank)</label>
+          <div id="login-nick-group" class="field hidden">
+            <label for="login-nickname">Anonymous Nickname (optional)</label>
             <input
-              id="auth-nickname"
+              id="login-nickname"
               type="text"
               maxlength="20"
-              placeholder="e.g. NeonFalcon"
+              placeholder="Auto-generated if blank"
             />
           </div>
 
-          <button id="auth-submit-btn" type="submit" class="primary-btn full-width">
-            Create Encrypted Account & Enter
+          <button id="login-submit-btn" type="submit" class="primary-btn full-width">
+            Sign In
           </button>
         </form>
-      </section>
 
-      <main class="main-grid">
-        <section id="tab-view-arena" class="primary-column mobile-view active">
-          <!-- LIVE CHAT VIEW (5 PM - 7 PM) -->
-          <div id="live-chat-panel" class="panel hidden">
-            <div class="topic-spotlight">
-              <div class="spotlight-top">
-                <span class="tag tag-hot">TODAY'S WINNING TOPIC</span>
-                <span id="active-topic-category" class="tag"></span>
+        <p class="privacy-foot">
+          AES-256-GCM encrypted at rest • Only your nickname is ever public
+        </p>
+      </div>
+    </div>
+
+    <!-- AUTHENTICATED MULTI-VIEW APP SHELL -->
+    <div id="app-shell" class="app-shell hidden">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="brand">
+            <img src="/icon.svg" alt="Verdict" class="brand-logo" />
+            <span class="brand-name">VERDICT</span>
+          </div>
+
+          <div id="header-clock-pill" class="header-clock-pill">
+            <span id="phase-dot" class="status-dot"></span>
+            <span id="phase-label">--</span>
+            <span class="sep">•</span>
+            <span id="countdown-clock" class="mono">--:--:--</span>
+          </div>
+        </div>
+
+        <nav class="desktop-nav" aria-label="Primary pages">
+          <button type="button" class="dnav-btn active" data-page="arena" id="dnav-arena">Arena</button>
+          <button type="button" class="dnav-btn" data-page="mvp" id="dnav-mvp">MVP</button>
+          <button type="button" class="dnav-btn" data-page="settings" id="dnav-settings">Settings</button>
+        </nav>
+
+        <div class="topbar-right">
+          <div id="preview-controls" class="preview-controls hidden" title="Dev clock preview">
+            <button class="chip-btn" data-preview="live-clock">Live</button>
+            <button class="chip-btn" data-preview="voting">Voting</button>
+            <button class="chip-btn" data-preview="live">5–7 PM</button>
+            <button class="chip-btn" data-preview="post-mvp">MVP</button>
+          </div>
+
+          <button type="button" id="header-user-btn" class="user-chip" title="Open Settings">
+            <span id="my-avatar" class="avatar-dot">?</span>
+            <span id="my-nickname">...</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="toast" class="toast hidden"></div>
+
+      <main class="page-container">
+        <!-- PAGE 1: ARENA (Strict phase separation: ONLY Topic+Chat in 5-7 PM, ONLY Vote+Suggest outside 5-7 PM) -->
+        <section id="page-arena" class="page active">
+          <!-- 5:00 PM - 7:00 PM: ONLY TOPIC & CHATTING PAGE -->
+          <div id="live-chat-view" class="chat-layout hidden">
+            <div class="topic-bar">
+              <div class="topic-bar-meta">
+                <span class="badge badge-live">LIVE 5–7 PM</span>
+                <span id="active-topic-category" class="badge"></span>
               </div>
-              <h3 id="active-topic-title"></h3>
+              <h2 id="active-topic-title" class="topic-title"></h2>
               <p id="active-topic-desc" class="muted"></p>
             </div>
 
@@ -162,7 +157,7 @@
                 id="chat-input"
                 type="text"
                 maxlength="500"
-                placeholder="Drop your verdict... (Only your nickname is visible)"
+                placeholder="Share your verdict anonymously..."
                 autocomplete="off"
                 required
               />
@@ -170,108 +165,189 @@
             </form>
           </div>
 
-          <!-- VOTING VIEW (Remaining 22 Hours) -->
-          <div id="voting-panel" class="panel hidden">
-            <div class="locked-banner">
-              <div class="locked-icon">🔒</div>
+          <!-- REMAINING 22 HOURS: ONLY VOTE OR SUGGEST TOPIC FOR NEXT 5-7 PM -->
+          <div id="voting-view" class="voting-layout hidden">
+            <div class="voting-hero">
               <div>
-                <h3>Live Chat Opens at 5:00 PM</h3>
-                <p>
-                  For the remaining 22 hours, vote on controversial topics. The #1 highest-voted
-                  topic opens for everyone from 5:00 PM to 7:00 PM!
+                <span class="badge badge-amber">NEXT 5:00 PM – 7:00 PM TOPIC</span>
+                <h2>Vote or Suggest a Topic</h2>
+                <p class="muted">
+                  Chat is closed until 5:00 PM. The highest-voted controversial topic unlocks when the 2-hour window opens.
                 </p>
               </div>
-            </div>
-
-            <div class="section-header">
-              <h3>Vote for the Next 5–7 PM Topic</h3>
-              <span class="muted">1 vote per account (switch anytime before 5 PM)</span>
+              <div class="voting-timer-box">
+                <span class="muted tiny">OPENS IN</span>
+                <strong id="voting-countdown" class="mono timer-lg">--:--:--</strong>
+              </div>
             </div>
 
             <div id="topics-list" class="topics-list"></div>
 
-            <details class="propose-box">
-              <summary>+ Propose a Controversial Topic</summary>
-              <form id="propose-form" class="propose-form">
+            <div class="suggest-card">
+              <h3>Suggest a Topic for Next 5–7 PM</h3>
+              <form id="propose-form" class="suggest-form">
                 <input
                   id="propose-title"
                   type="text"
                   maxlength="140"
                   minlength="6"
-                  placeholder="Topic question (e.g. City Life vs Village Life: Who is happier?)"
+                  placeholder="Topic prompt (e.g. City Life vs Village Life: Who is happier?)"
                   required
                 />
-                <div class="propose-row">
+                <div class="suggest-row">
                   <select id="propose-category">
-                    <option value="Gender & Society">Gender & Society</option>
-                    <option value="Culture & Lifestyle">Culture & Lifestyle</option>
+                    <option value="Gender & Society">Gender &amp; Society</option>
+                    <option value="Culture & Lifestyle">Culture &amp; Lifestyle</option>
                     <option value="Politics">Politics</option>
-                    <option value="Tech & Future">Tech & Future</option>
+                    <option value="Tech & Future">Tech &amp; Future</option>
                     <option value="Relationships">Relationships</option>
-                    <option value="Work & Money">Work & Money</option>
+                    <option value="Work & Money">Work &amp; Money</option>
                     <option value="Open Debate">Open Debate</option>
                   </select>
                   <input
                     id="propose-desc"
                     type="text"
                     maxlength="200"
-                    placeholder="Short angle or prompt (optional)"
+                    placeholder="Short angle (optional)"
                   />
-                  <button type="submit" class="primary-btn">Submit & Vote</button>
+                  <button type="submit" class="primary-btn">Suggest &amp; Vote</button>
                 </div>
               </form>
-            </details>
+            </div>
           </div>
         </section>
 
-        <!-- SIDEBAR: MVP OF THE DAY + LEADERBOARD + HALL OF FAME -->
-        <aside id="tab-view-mvp" class="sidebar-column mobile-view">
-          <div class="panel mvp-card hidden-during-chat">
-            <div class="mvp-header">
-              <span>👑 MVP OF THE DAY</span>
-              <span id="mvp-status-pill" class="tag">LIVE LEADER</span>
+        <!-- PAGE 2: MVP & STANDINGS -->
+        <section id="page-mvp" class="page hidden">
+          <div class="mvp-grid">
+            <div class="card mvp-hero-card">
+              <div class="card-head">
+                <h3>👑 MVP of the Day</h3>
+                <span id="mvp-status-pill" class="badge badge-amber">STANDINGS</span>
+              </div>
+              <div id="mvp-content"></div>
             </div>
-            <div id="mvp-content" class="mvp-body"></div>
-          </div>
 
-          <div class="panel">
-            <div class="section-header compact">
-              <h4>👍 Top Thumbs-Up Standings</h4>
+            <div class="card">
+              <div class="card-head">
+                <h3>👍 Statement Leaderboard</h3>
+              </div>
+              <div id="leaderboard-list" class="stack-list"></div>
             </div>
-            <div id="leaderboard-list" class="leaderboard-list"></div>
-          </div>
 
-          <div class="panel">
-            <div class="section-header compact">
-              <h4>🏆 MVP Hall of Fame</h4>
+            <div class="card mvp-hof-card">
+              <div class="card-head">
+                <h3>🏆 Hall of Fame</h3>
+              </div>
+              <div id="hall-of-fame-list" class="stack-list"></div>
             </div>
-            <div id="hall-of-fame-list" class="hof-list"></div>
           </div>
-        </aside>
+        </section>
 
-        <!-- MOBILE PROFILE & ENCRYPTION STATUS VIEW -->
-        <section id="tab-view-profile" class="panel mobile-only-panel mobile-view">
-          <h3>Account & Privacy</h3>
-          <div id="mobile-profile-body" class="mobile-profile-body"></div>
+        <!-- PAGE 3: SETTINGS SECTION -->
+        <section id="page-settings" class="page hidden">
+          <div class="settings-wrap">
+            <h2>Settings</h2>
+
+            <div class="card settings-group">
+              <h3>Public Persona</h3>
+              <p class="muted">Other players only ever see your anonymous nickname and avatar color.</p>
+
+              <div class="settings-avatar-row">
+                <span id="settings-avatar" class="avatar-dot lg">?</span>
+                <div id="color-swatches" class="color-swatches"></div>
+              </div>
+
+              <div class="field">
+                <label for="settings-nickname">Anonymous Nickname</label>
+                <div class="inline-row">
+                  <input
+                    id="settings-nickname"
+                    type="text"
+                    maxlength="20"
+                    minlength="2"
+                    placeholder="2–20 characters"
+                  />
+                  <button type="button" id="settings-reroll-btn" class="ghost-btn">🎲 Reroll</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card settings-group">
+              <h3>Preferences</h3>
+              <label class="switch-row">
+                <div>
+                  <strong>Compact chat layout</strong>
+                  <span class="muted tiny">Fit more debate statements on mobile screens</span>
+                </div>
+                <input type="checkbox" id="settings-compact" />
+              </label>
+
+              <label class="switch-row">
+                <div>
+                  <strong>New message chime</strong>
+                  <span class="muted tiny">Subtle audio cue during live 5–7 PM debate</span>
+                </div>
+                <input type="checkbox" id="settings-sound" />
+              </label>
+
+              <div class="settings-actions">
+                <button type="button" id="settings-save-btn" class="primary-btn">Save Settings</button>
+              </div>
+            </div>
+
+            <div class="card settings-group">
+              <h3>Account &amp; Encryption</h3>
+              <div class="info-rows">
+                <div class="info-row">
+                  <span class="muted">Sign-in Method</span>
+                  <strong id="settings-provider">--</strong>
+                </div>
+                <div class="info-row">
+                  <span class="muted">Private Email</span>
+                  <strong id="settings-email">--</strong>
+                </div>
+                <div class="info-row">
+                  <span class="muted">Storage Security</span>
+                  <strong>AES-256-GCM Encrypted</strong>
+                </div>
+                <div class="info-row">
+                  <span class="muted">Schedule Timezone</span>
+                  <strong id="settings-timezone">--</strong>
+                </div>
+              </div>
+              <div class="settings-actions">
+                <button type="button" id="settings-logout-btn" class="ghost-btn">Sign Out</button>
+              </div>
+            </div>
+
+            <div class="card settings-group danger-card">
+              <h3>Danger Zone</h3>
+              <p class="muted">Permanently delete your encrypted account, votes, and statements.</p>
+              <div class="settings-actions">
+                <button type="button" id="settings-delete-btn" class="danger-btn">Delete Account</button>
+              </div>
+            </div>
+          </div>
         </section>
       </main>
-    </div>
 
-    <!-- MOBILE-FIRST BOTTOM NAVIGATION -->
-    <nav class="mobile-bottom-nav" aria-label="Primary navigation">
-      <button type="button" class="nav-tab active" data-tab="arena">
-        <span class="nav-icon">🔥</span>
-        <span>Arena</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="mvp">
-        <span class="nav-icon">👑</span>
-        <span>MVP</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="profile">
-        <span class="nav-icon">🔐</span>
-        <span>Account</span>
-      </button>
-    </nav>
+      <!-- MOBILE-FIRST BOTTOM NAVIGATION -->
+      <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
+        <button type="button" class="mnav-btn active" data-page="arena" id="mnav-arena">
+          <span class="mnav-icon">💬</span>
+          <span id="mnav-arena-label">Arena</span>
+        </button>
+        <button type="button" class="mnav-btn" data-page="mvp">
+          <span class="mnav-icon">👑</span>
+          <span>MVP</span>
+        </button>
+        <button type="button" class="mnav-btn" data-page="settings">
+          <span class="mnav-icon">⚙️</span>
+          <span>Settings</span>
+        </button>
+      </nav>
+    </div>
 
     <script type="module" src="/app.js"></script>
   </body>

@@ -2,14 +2,22 @@ import "dotenv/config";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { signSessionToken, verifySessionToken } from "./src/crypto-auth.mjs";
+import {
+  generatePkcePair,
+  signPayload,
+  signSessionToken,
+  verifySessionToken,
+  verifySignedPayload,
+} from "./src/crypto-auth.mjs";
 import { VerdictGameEngine } from "./src/game-engine.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const SESSION_COOKIE_NAME = "verdict_session";
+const OAUTH_COOKIE_NAME = "verdict_google_oauth";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -43,6 +51,18 @@ function sendJson(res, status, payload, extraHeaders = {}) {
     ...extraHeaders,
   });
   res.end(body);
+}
+
+function redirect(res, location, cookies = []) {
+  const headers = {
+    Location: location,
+    "Cache-Control": "no-store",
+  };
+  if (cookies.length > 0) {
+    headers["Set-Cookie"] = cookies;
+  }
+  res.writeHead(302, headers);
+  res.end();
 }
 
 function parseCookies(cookieHeader) {
@@ -133,6 +153,17 @@ function createAuthRateLimiter({ maxAttempts = 25, windowMs = 10 * 60 * 1000 } =
   };
 }
 
+function resolveRequestOrigin(req, isHttps, publicBaseUrl) {
+  if (publicBaseUrl) {
+    return publicBaseUrl.replace(/\/+$/, "");
+  }
+  const proto = isHttps ? "https" : "http";
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "localhost:3000")
+    .split(",")[0]
+    .trim();
+  return `${proto}://${host}`;
+}
+
 export function createAppServer({
   storagePath = path.join(__dirname, "data", "verdict-store.json"),
   nowFn = () => new Date(),
@@ -140,6 +171,10 @@ export function createAppServer({
   encryptionSecret = process.env.APP_ENCRYPTION_KEY || "verdict-dev-only-key-32-chars-min",
   sessionSecret = process.env.APP_SESSION_SECRET || "verdict-dev-session-secret-32-min",
   timeZone = process.env.ARENA_TIMEZONE || null,
+  googleClientId = process.env.GOOGLE_CLIENT_ID || "",
+  googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || "",
+  publicBaseUrl = process.env.PUBLIC_BASE_URL || "",
+  fetchImpl = globalThis.fetch,
 } = {}) {
   if (process.env.NODE_ENV === "production") {
     if (!process.env.APP_ENCRYPTION_KEY || !process.env.APP_SESSION_SECRET) {
@@ -156,6 +191,15 @@ export function createAppServer({
   });
   const sseClients = new Set(); // { res, userId }
   const checkAuthLimit = createAuthRateLimiter();
+  const googleSignInEnabled = Boolean(googleClientId && googleClientSecret);
+
+  function buildViewerState(userId) {
+    const base = engine.getStateForViewer(userId);
+    return {
+      ...base,
+      googleSignInEnabled,
+    };
+  }
 
   function getAuthenticatedUserId(req) {
     const authHeader = req.headers.authorization;
@@ -171,9 +215,9 @@ export function createAppServer({
     return engine.getUserById(decoded.sub) ? decoded.sub : null;
   }
 
-  function makeSessionCookieHeader(token, isHttps, maxAgeSeconds = 7 * 24 * 3600) {
+  function makeCookie(name, value, isHttps, maxAgeSeconds = 7 * 24 * 3600) {
     const parts = [
-      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+      `${name}=${encodeURIComponent(value)}`,
       "Path=/",
       "HttpOnly",
       "SameSite=Lax",
@@ -188,7 +232,7 @@ export function createAppServer({
   function broadcastState() {
     for (const client of sseClients) {
       try {
-        const snapshot = engine.getStateForViewer(client.userId);
+        const snapshot = buildViewerState(client.userId);
         client.res.write(`event: state\ndata: ${JSON.stringify(snapshot)}\n\n`);
       } catch {
         sseClients.delete(client);
@@ -209,7 +253,8 @@ export function createAppServer({
   phaseWatcher.unref();
 
   const server = http.createServer(async (req, res) => {
-    const isHttps = req.headers["x-forwarded-proto"] === "https";
+    const isHttps =
+      String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https";
     applySecurityHeaders(res, isHttps);
 
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
@@ -226,6 +271,7 @@ export function createAppServer({
           app: "Verdict",
           phase: engine.getClockInfo().phase,
           window: "17:00-19:00",
+          googleSignInEnabled,
         });
         return;
       }
@@ -241,7 +287,7 @@ export function createAppServer({
       }
 
       if (req.method === "GET" && pathname === "/api/state") {
-        sendJson(res, 200, engine.getStateForViewer(userId));
+        sendJson(res, 200, buildViewerState(userId));
         return;
       }
 
@@ -255,7 +301,7 @@ export function createAppServer({
         const clientEntry = { res, userId };
         sseClients.add(clientEntry);
 
-        const initial = engine.getStateForViewer(clientEntry.userId);
+        const initial = buildViewerState(clientEntry.userId);
         res.write(`event: state\ndata: ${JSON.stringify(initial)}\n\n`);
 
         const heartbeat = setInterval(() => {
@@ -267,6 +313,121 @@ export function createAppServer({
           clearInterval(heartbeat);
           sseClients.delete(clientEntry);
         });
+        return;
+      }
+
+      // Real Google OAuth 2.0 Authorization Code + PKCE Flow
+      if (req.method === "GET" && pathname === "/api/auth/google") {
+        if (!googleSignInEnabled) {
+          redirect(res, "/?authError=google_not_configured");
+          return;
+        }
+        const origin = resolveRequestOrigin(req, isHttps, publicBaseUrl);
+        const redirectUri = `${origin}/api/auth/google/callback`;
+        const { codeVerifier, codeChallenge, state } = generatePkcePair();
+        const sealedOAuthState = signPayload(
+          { state, codeVerifier, redirectUri },
+          sessionSecret,
+          600
+        );
+
+        const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+        authUrl.searchParams.set("client_id", googleClientId);
+        authUrl.searchParams.set("redirect_uri", redirectUri);
+        authUrl.searchParams.set("response_type", "code");
+        authUrl.searchParams.set("scope", "openid email");
+        authUrl.searchParams.set("state", state);
+        authUrl.searchParams.set("code_challenge", codeChallenge);
+        authUrl.searchParams.set("code_challenge_method", "S256");
+        authUrl.searchParams.set("prompt", "select_account");
+
+        redirect(res, authUrl.toString(), [
+          makeCookie(OAUTH_COOKIE_NAME, sealedOAuthState, isHttps, 600),
+        ]);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/auth/google/callback") {
+        checkAuthLimit(clientIp);
+        if (!googleSignInEnabled) {
+          redirect(res, "/?authError=google_not_configured");
+          return;
+        }
+
+        const oauthError = url.searchParams.get("error");
+        if (oauthError) {
+          redirect(res, `/?authError=${encodeURIComponent(oauthError)}`, [
+            makeCookie(OAUTH_COOKIE_NAME, "", isHttps, 0),
+          ]);
+          return;
+        }
+
+        const code = url.searchParams.get("code");
+        const returnedState = url.searchParams.get("state");
+        const cookies = parseCookies(req.headers.cookie);
+        const sealedCookie = cookies[OAUTH_COOKIE_NAME];
+        const verifiedCookie = verifySignedPayload(sealedCookie, sessionSecret);
+
+        if (
+          !code ||
+          !returnedState ||
+          !verifiedCookie ||
+          typeof verifiedCookie.state !== "string" ||
+          verifiedCookie.state.length !== returnedState.length ||
+          !crypto.timingSafeEqual(
+            Buffer.from(verifiedCookie.state, "utf8"),
+            Buffer.from(returnedState, "utf8")
+          )
+        ) {
+          redirect(res, "/?authError=invalid_oauth_state", [
+            makeCookie(OAUTH_COOKIE_NAME, "", isHttps, 0),
+          ]);
+          return;
+        }
+
+        const tokenRes = await fetchImpl("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            code,
+            client_id: googleClientId,
+            client_secret: googleClientSecret,
+            redirect_uri: verifiedCookie.redirectUri,
+            grant_type: "authorization_code",
+            code_verifier: verifiedCookie.codeVerifier,
+          }),
+        });
+
+        const tokenData = await tokenRes.json().catch(() => ({}));
+        if (!tokenRes.ok || !tokenData.access_token) {
+          redirect(res, "/?authError=google_token_exchange_failed", [
+            makeCookie(OAUTH_COOKIE_NAME, "", isHttps, 0),
+          ]);
+          return;
+        }
+
+        const profileRes = await fetchImpl("https://openidconnect.googleapis.com/v1/userinfo", {
+          headers: { Authorization: `Bearer ${tokenData.access_token}` },
+        });
+        const profile = await profileRes.json().catch(() => ({}));
+        if (!profileRes.ok || !profile.sub || !profile.email || profile.email_verified === false) {
+          redirect(res, "/?authError=google_unverified_email", [
+            makeCookie(OAUTH_COOKIE_NAME, "", isHttps, 0),
+          ]);
+          return;
+        }
+
+        const viewer = engine.loginWithGoogle({
+          googleSub: profile.sub,
+          email: profile.email,
+        });
+        const sessionToken = signSessionToken(viewer.id, sessionSecret);
+        broadcastState();
+
+        redirect(res, "/", [
+          makeCookie(OAUTH_COOKIE_NAME, "", isHttps, 0),
+          makeCookie(SESSION_COOKIE_NAME, sessionToken, isHttps),
+        ]);
         return;
       }
 
@@ -287,14 +448,8 @@ export function createAppServer({
         sendJson(
           res,
           201,
-          {
-            viewer: {
-              nickname: viewer.nickname,
-              avatarColor: viewer.avatarColor,
-              maskedEmail: viewer.maskedEmail,
-            },
-          },
-          { "Set-Cookie": makeSessionCookieHeader(token, isHttps) }
+          { viewer },
+          { "Set-Cookie": makeCookie(SESSION_COOKIE_NAME, token, isHttps) }
         );
         return;
       }
@@ -311,14 +466,8 @@ export function createAppServer({
         sendJson(
           res,
           200,
-          {
-            viewer: {
-              nickname: viewer.nickname,
-              avatarColor: viewer.avatarColor,
-              maskedEmail: viewer.maskedEmail,
-            },
-          },
-          { "Set-Cookie": makeSessionCookieHeader(token, isHttps) }
+          { viewer },
+          { "Set-Cookie": makeCookie(SESSION_COOKIE_NAME, token, isHttps) }
         );
         return;
       }
@@ -328,7 +477,33 @@ export function createAppServer({
           res,
           200,
           { ok: true },
-          { "Set-Cookie": makeSessionCookieHeader("", isHttps, 0) }
+          { "Set-Cookie": makeCookie(SESSION_COOKIE_NAME, "", isHttps, 0) }
+        );
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/settings") {
+        const settings = engine.getUserSettings(userId);
+        sendJson(res, 200, settings);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/settings") {
+        const body = await readJsonBody(req);
+        const settings = engine.updateSettings(userId, body);
+        broadcastState();
+        sendJson(res, 200, settings);
+        return;
+      }
+
+      if (req.method === "DELETE" && pathname === "/api/account") {
+        engine.deleteAccount(userId);
+        broadcastState();
+        sendJson(
+          res,
+          200,
+          { deleted: true },
+          { "Set-Cookie": makeCookie(SESSION_COOKIE_NAME, "", isHttps, 0) }
         );
         return;
       }
@@ -337,26 +512,14 @@ export function createAppServer({
         const body = await readJsonBody(req);
         const viewer = engine.updateNickname(userId, body.nickname);
         broadcastState();
-        sendJson(res, 200, {
-          viewer: {
-            nickname: viewer.nickname,
-            avatarColor: viewer.avatarColor,
-            maskedEmail: viewer.maskedEmail,
-          },
-        });
+        sendJson(res, 200, { viewer });
         return;
       }
 
       if (req.method === "POST" && pathname === "/api/session/reroll") {
         const viewer = engine.rerollNickname(userId);
         broadcastState();
-        sendJson(res, 200, {
-          viewer: {
-            nickname: viewer.nickname,
-            avatarColor: viewer.avatarColor,
-            maskedEmail: viewer.maskedEmail,
-          },
-        });
+        sendJson(res, 200, { viewer });
         return;
       }
 

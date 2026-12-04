@@ -113,7 +113,31 @@ export function signSessionToken(userId, sessionSecret, ttlSeconds = 7 * 24 * 36
 }
 
 export function verifySessionToken(token, sessionSecret) {
-  if (!token || typeof token !== "string" || !sessionSecret) return null;
+  const decoded = verifySignedPayload(token, sessionSecret);
+  if (!decoded || !decoded.sub) return null;
+  return decoded;
+}
+
+export function signPayload(payloadObject, secret, ttlSeconds = 600) {
+  if (!secret || secret.length < 16) {
+    throw new Error("Signing secret must be at least 16 characters.");
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payload = {
+    ...payloadObject,
+    iat: nowSec,
+    exp: nowSec + ttlSeconds,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", secret)
+    .update(payloadB64)
+    .digest("base64url");
+  return `${payloadB64}.${sig}`;
+}
+
+export function verifySignedPayload(token, secret) {
+  if (!token || typeof token !== "string" || !secret) return null;
   const dotIdx = token.indexOf(".");
   if (dotIdx <= 0) return null;
   const payloadB64 = token.slice(0, dotIdx);
@@ -121,7 +145,7 @@ export function verifySessionToken(token, sessionSecret) {
   if (!payloadB64 || !sigB64) return null;
 
   const expectedSig = crypto
-    .createHmac("sha256", sessionSecret)
+    .createHmac("sha256", secret)
     .update(payloadB64)
     .digest();
   let providedSig;
@@ -136,7 +160,7 @@ export function verifySessionToken(token, sessionSecret) {
   try {
     const decoded = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
     const nowSec = Math.floor(Date.now() / 1000);
-    if (!decoded.sub || typeof decoded.exp !== "number" || decoded.exp <= nowSec) {
+    if (typeof decoded.exp !== "number" || decoded.exp <= nowSec) {
       return null;
     }
     return decoded;
@@ -144,3 +168,14 @@ export function verifySessionToken(token, sessionSecret) {
     return null;
   }
 }
+
+export function generatePkcePair() {
+  const codeVerifier = crypto.randomBytes(32).toString("base64url");
+  const codeChallenge = crypto
+    .createHash("sha256")
+    .update(codeVerifier)
+    .digest("base64url");
+  const state = crypto.randomBytes(24).toString("base64url");
+  return { codeVerifier, codeChallenge, state };
+}
+

@@ -1,4 +1,4 @@
-name: Verdict CI
+name: Verdict CI/CD
 
 on:
   push:
@@ -41,8 +41,40 @@ jobs:
           node --check public/app.js
           node --check ergo-client.mjs
 
-      - name: Run unit, encryption, and HTTP tests
+      - name: Run unit, encryption, OAuth, and HTTP tests
         run: npm test
 
       - name: Validate Dockerfile builds
         run: docker build -t verdict-ci:test .
+
+  deploy:
+    needs: test-and-verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Fly CLI
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy to Fly.io (when FLY_API_TOKEN is configured)
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -n "$FLY_API_TOKEN" ]; then
+            flyctl deploy --remote-only --app verdict-app-twilight-starlight-2994
+          else
+            echo "FLY_API_TOKEN secret not set — skipping Fly.io auto-deploy."
+          fi
+
+      - name: Trigger Render Deploy Hook (when RENDER_DEPLOY_HOOK_URL is configured)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL"
+          else
+            echo "RENDER_DEPLOY_HOOK_URL not set — Render auto-deploys from GitHub main if enabled."
+          fi

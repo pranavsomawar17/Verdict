@@ -15,6 +15,25 @@ import {
 export const WINDOW_START_HOUR = 17; // 5:00 PM
 export const WINDOW_END_HOUR = 19;   // 7:00 PM
 
+// OAuth provider configurations (simplified - using email as primary key)
+export const OAUTH_PROVIDERS = {
+  github: {
+    name: "GitHub",
+    color: "#24292e",
+    icon: "github",
+  },
+  google: {
+    name: "Google",
+    color: "#4285F4",
+    icon: "google",
+  },
+  facebook: {
+    name: "Facebook",
+    color: "#1877F2",
+    icon: "facebook",
+  },
+};
+
 const ADJECTIVES = [
   "Neon", "Shadow", "Spicy", "Rogue", "Volt", "Blaze", "Echo", "Swift",
   "Frost", "Pixel", "Cosmic", "Turbo", "Wild", "Silent", "Crimson", "Solar",
@@ -207,6 +226,7 @@ export function createInitialStore() {
   return {
     users: {},
     emailIndex: {}, // emailHash -> userId
+    oauthIndex: {}, // provider:providerId -> userId (for OAuth linking)
     topics: DEFAULT_TOPICS.map((t, index) => ({
       id: t.id,
       title: t.title,
@@ -249,6 +269,7 @@ export class VerdictGameEngine {
           return {
             users: parsed.users || {},
             emailIndex: parsed.emailIndex || {},
+            oauthIndex: parsed.oauthIndex || {},
             topics: parsed.topics || [],
             activeSession: parsed.activeSession || null,
             hallOfFame: parsed.hallOfFame || [],
@@ -398,13 +419,18 @@ export class VerdictGameEngine {
     const cleaned = sanitizeNickname(nickname);
     const finalNick = cleaned.length >= 2 ? cleaned : generateAnonymousNickname();
 
+    const avatarColor = pickAvatarColor(id);
     this.store.users[id] = {
       id,
       emailHash,
       encryptedEmail: encryptText(normalizedEmail, this.aesKey),
       passwordHash,
       nickname: finalNick,
-      avatarColor: pickAvatarColor(id),
+      avatarColor,
+      avatarIndex: AVATAR_COLORS.indexOf(avatarColor),
+      emailVisibility: "hidden",
+      oauthProviders: [],
+      settings: { notifications: true, theme: "system" },
       createdAt: this.nowFn().toISOString(),
     };
     this.store.emailIndex[emailHash] = id;
@@ -426,6 +452,150 @@ export class VerdictGameEngine {
     return this.getPrivateViewer(user.id);
   }
 
+  /**
+   * Real Google OAuth Sign-In / Registration.
+   * Uses Google's verified `sub` + `email` strictly on the backend, encrypts email at rest,
+   * and assigns an anonymous nickname so real Google names are never shown to others.
+   */
+  loginWithGoogle({ googleSub, email }) {
+    if (!googleSub || typeof googleSub !== "string") {
+      throw Object.assign(new Error("Missing verified Google account ID."), { status: 400 });
+    }
+    const normalizedEmail = normalizeAndValidateEmail(email);
+    const emailHash = computeEmailBlindIndex(normalizedEmail, this.aesKey);
+    const googleSubHash = computeEmailBlindIndex(`google:${googleSub}`, this.aesKey);
+
+    if (this.store.oauthIndex[googleSubHash]) {
+      const existingId = this.store.oauthIndex[googleSubHash];
+      if (this.store.users[existingId]) {
+        return this.getPrivateViewer(existingId);
+      }
+    }
+
+    const existingEmailUserId = this.store.emailIndex[emailHash];
+    if (existingEmailUserId && this.store.users[existingEmailUserId]) {
+      const existingUser = this.store.users[existingEmailUserId];
+      existingUser.googleLinked = true;
+      this.store.oauthIndex[googleSubHash] = existingUser.id;
+      this.#saveStore();
+      return this.getPrivateViewer(existingUser.id);
+    }
+
+    const id = crypto.randomUUID();
+    const avatarColor = pickAvatarColor(id);
+    this.store.users[id] = {
+      id,
+      emailHash,
+      encryptedEmail: encryptText(normalizedEmail, this.aesKey),
+      passwordHash: null,
+      googleLinked: true,
+      authProvider: "google",
+      nickname: generateAnonymousNickname(),
+      avatarColor,
+      settings: { density: "comfortable", soundEnabled: false },
+      createdAt: this.nowFn().toISOString(),
+    };
+    this.store.emailIndex[emailHash] = id;
+    this.store.oauthIndex[googleSubHash] = id;
+    this.#saveStore();
+
+    return this.getPrivateViewer(id);
+  }
+
+  getUserSettings(userId) {
+    const user = this.getUserById(userId);
+    if (!user) {
+      throw Object.assign(new Error("Please sign in first."), { status: 401 });
+    }
+
+    let maskedEmail = "***";
+    try {
+      maskedEmail = maskEmail(decryptText(user.encryptedEmail, this.aesKey));
+    } catch {
+      maskedEmail = "***";
+    }
+
+    return {
+      nickname: user.nickname,
+      avatarColor: user.avatarColor,
+      avatarColors: AVATAR_COLORS,
+      maskedEmail,
+      authProvider: user.googleLinked ? "google" : "email",
+      googleLinked: Boolean(user.googleLinked),
+      hasPassword: Boolean(user.passwordHash),
+      settings: {
+        density: user.settings?.density === "compact" ? "compact" : "comfortable",
+        soundEnabled: Boolean(user.settings?.soundEnabled),
+      },
+      timeZone: this.timeZone || "local",
+      createdAt: user.createdAt,
+    };
+  }
+
+  updateSettings(userId, updates = {}) {
+    const user = this.getUserById(userId);
+    if (!user) {
+      throw Object.assign(new Error("Please sign in first."), { status: 401 });
+    }
+
+    if (updates.nickname !== undefined) {
+      const cleaned = sanitizeNickname(updates.nickname);
+      if (cleaned.length < 2) {
+        throw Object.assign(new Error("Nickname must be 2–20 letters, numbers, spaces, - or _."), {
+          status: 400,
+        });
+      }
+      user.nickname = cleaned;
+    }
+
+    if (updates.avatarColor !== undefined) {
+      if (!AVATAR_COLORS.includes(updates.avatarColor)) {
+        throw Object.assign(new Error("Invalid avatar color."), { status: 400 });
+      }
+      user.avatarColor = updates.avatarColor;
+    }
+
+    if (updates.settings && typeof updates.settings === "object") {
+      user.settings = {
+        density: updates.settings.density === "compact" ? "compact" : "comfortable",
+        soundEnabled: Boolean(updates.settings.soundEnabled),
+      };
+    }
+
+    this.#saveStore();
+    return this.getUserSettings(userId);
+  }
+
+  deleteAccount(userId) {
+    const user = this.getUserById(userId);
+    if (!user) {
+      throw Object.assign(new Error("Please sign in first."), { status: 401 });
+    }
+
+    if (user.emailHash && this.store.emailIndex[user.emailHash] === userId) {
+      delete this.store.emailIndex[user.emailHash];
+    }
+    for (const [k, v] of Object.entries(this.store.oauthIndex || {})) {
+      if (v === userId) {
+        delete this.store.oauthIndex[k];
+      }
+    }
+    for (const topic of this.store.topics) {
+      topic.voterIds = (topic.voterIds || []).filter((uid) => uid !== userId);
+    }
+    if (this.store.activeSession) {
+      this.store.activeSession.messages = this.store.activeSession.messages.filter(
+        (m) => m.authorId !== userId
+      );
+      for (const m of this.store.activeSession.messages) {
+        m.upvoterIds = (m.upvoterIds || []).filter((uid) => uid !== userId);
+      }
+    }
+    delete this.store.users[userId];
+    this.#saveStore();
+    return { deleted: true };
+  }
+
   getUserById(userId) {
     if (!userId || !this.store.users[userId]) return null;
     return this.store.users[userId];
@@ -445,6 +615,11 @@ export class VerdictGameEngine {
       nickname: user.nickname,
       avatarColor: user.avatarColor,
       maskedEmail,
+      authProvider: user.googleLinked ? "google" : "email",
+      settings: {
+        density: user.settings?.density === "compact" ? "compact" : "comfortable",
+        soundEnabled: Boolean(user.settings?.soundEnabled),
+      },
     };
   }
 
@@ -703,22 +878,27 @@ export class VerdictGameEngine {
           nickname: viewerInfo.nickname,
           avatarColor: viewerInfo.avatarColor,
           maskedEmail: viewerInfo.maskedEmail,
+          authProvider: viewerInfo.authProvider,
+          settings: viewerInfo.settings,
+          avatarColors: AVATAR_COLORS,
         }
       : null;
 
-    const userVotedTopicId = viewerUserId
+    const userVotedTopicId = viewerUserId && clock.isVotingOpen
       ? rankedTopics.find((t) => (t.voterIds || []).includes(viewerUserId))?.id || null
       : null;
 
-    const topics = rankedTopics.map((t) => ({
-      id: t.id,
-      title: t.title,
-      category: t.category,
-      description: t.description,
-      votes: this.getTopicVoteCount(t),
-      proposedByNickname: t.proposedByNickname,
-      hasVoted: viewerUserId ? (t.voterIds || []).includes(viewerUserId) : false,
-    }));
+    const topics = clock.isVotingOpen
+      ? rankedTopics.map((t) => ({
+          id: t.id,
+          title: t.title,
+          category: t.category,
+          description: t.description,
+          votes: this.getTopicVoteCount(t),
+          proposedByNickname: t.proposedByNickname,
+          hasVoted: viewerUserId ? (t.voterIds || []).includes(viewerUserId) : false,
+        }))
+      : [];
 
     const session = this.store.activeSession;
     const messages = session

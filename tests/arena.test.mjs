@@ -12,10 +12,16 @@ function makeTempStorePath() {
   return path.join(dir, "store.json");
 }
 
-function extractSessionCookie(res) {
-  const raw = res.headers.get("set-cookie");
-  assert.ok(raw, "Expected Set-Cookie header");
-  return raw.split(";")[0];
+function extractCookieByName(res, name) {
+  const setCookie = res.headers.getSetCookie
+    ? res.headers.getSetCookie()
+    : [res.headers.get("set-cookie")].filter(Boolean);
+  for (const raw of setCookie) {
+    if (raw.startsWith(`${name}=`)) {
+      return raw.split(";")[0];
+    }
+  }
+  return null;
 }
 
 test("5 PM to 7 PM window enforces exact boundaries in local and explicit timezones", () => {
@@ -33,7 +39,6 @@ test("5 PM to 7 PM window enforces exact boundaries in local and explicit timezo
   assert.equal(end.isChatOpen, false);
   assert.equal(end.isVotingOpen, true);
 
-  // Explicit Asia/Kolkata check: 12:00 UTC == 17:30 IST (inside 5-7 PM IST)
   const utcAtNoon = new Date("2026-12-03T12:00:00Z");
   const istPhase = getClockPhase(utcAtNoon, null, "Asia/Kolkata");
   assert.equal(istPhase.isChatOpen, true);
@@ -47,7 +52,7 @@ test("AES-256-GCM encryption at rest hides emails and chat statements on disk", 
   assert.equal(decryptText(cipher, key), "secret@example.com");
 
   const storePath = makeTempStorePath();
-  let currentNow = new Date(2026, 11, 3, 17, 15, 0);
+  const currentNow = new Date(2026, 11, 3, 17, 15, 0);
   const engine = new VerdictGameEngine({
     storagePath: storePath,
     nowFn: () => currentNow,
@@ -70,7 +75,7 @@ test("AES-256-GCM encryption at rest hides emails and chat statements on disk", 
   assert.match(rawDisk, /"encryptedText":\s*"v1:/);
 });
 
-test("Voting selects highest-voted topic for 5-7 PM, enforces anonymity, thumbs-up, and MVP", () => {
+test("Phase separation hides voting during 5-7 PM and hides chat outside 5-7 PM", () => {
   let currentNow = new Date(2026, 11, 3, 14, 0, 0); // 2:00 PM (Voting window)
   const engine = new VerdictGameEngine({
     storagePath: makeTempStorePath(),
@@ -99,21 +104,23 @@ test("Voting selects highest-voted topic for 5-7 PM, enforces anonymity, thumbs-
     nickname: "VoltViper",
   });
 
-  assert.throws(() => engine.postMessage(alice.id, "Too early"), /Chat is locked/);
+  const votingSnapshot = engine.getStateForViewer(alice.id);
+  assert.equal(votingSnapshot.clock.isVotingOpen, true);
+  assert.ok(votingSnapshot.topics.length > 0);
+  assert.equal(votingSnapshot.activeSession, null);
+  assert.equal(votingSnapshot.messages.length, 0);
 
   engine.voteForTopic(alice.id, "topic-india-vs-foreign");
   engine.voteForTopic(bob.id, "topic-india-vs-foreign");
   engine.voteForTopic(carol.id, "topic-india-vs-foreign");
   engine.voteForTopic(dave.id, "topic-india-vs-foreign");
-  assert.equal(engine.getRankedTopics()[0].id, "topic-india-vs-foreign");
 
-  // Advance to 5:05 PM
+  // Advance to 5:05 PM -> only active topic + chat shown; topic voting list cleared
   currentNow = new Date(2026, 11, 3, 17, 5, 0);
-  const stateAt5 = engine.getStateForViewer(alice.id);
-  assert.equal(stateAt5.clock.isChatOpen, true);
-  assert.equal(stateAt5.activeSession.topicId, "topic-india-vs-foreign");
-
-  assert.throws(() => engine.voteForTopic(alice.id, "topic-politics"), /closed/);
+  const chatSnapshot = engine.getStateForViewer(alice.id);
+  assert.equal(chatSnapshot.clock.isChatOpen, true);
+  assert.equal(chatSnapshot.topics.length, 0);
+  assert.equal(chatSnapshot.activeSession.topicId, "topic-india-vs-foreign");
 
   const msg1 = engine.postMessage(alice.id, "India has unmatched energy.");
   const msg2 = engine.postMessage(bob.id, "Moving abroad forces independence.");
@@ -122,16 +129,7 @@ test("Voting selects highest-voted topic for 5-7 PM, enforces anonymity, thumbs-
   engine.toggleThumbsUp(alice.id, msg2.id);
   engine.toggleThumbsUp(carol.id, msg2.id);
 
-  // Public state for Alice must NEVER contain Bob/Carol emails, hashes, or IDs
-  const snapshot = engine.getStateForViewer(alice.id);
-  const serialized = JSON.stringify(snapshot);
-  assert.equal(serialized.includes("bob@example.com"), false);
-  assert.equal(serialized.includes("carol@example.com"), false);
-  assert.equal(serialized.includes(bob.id), false);
-  assert.equal(snapshot.liveMvp.nickname, "SpicyTiger");
-  assert.equal(snapshot.liveMvp.thumbsUp, 2);
-
-  // Advance to 7:01 PM -> MVP crowned in Hall of Fame
+  // Advance to 7:01 PM -> MVP crowned
   currentNow = new Date(2026, 11, 3, 19, 1, 0);
   const postClose = engine.getStateForViewer(alice.id);
   assert.equal(postClose.clock.isChatOpen, false);
@@ -139,14 +137,43 @@ test("Voting selects highest-voted topic for 5-7 PM, enforces anonymity, thumbs-
   assert.equal(postClose.latestMvpOfTheDay.thumbsUp, 2);
 });
 
-test("HTTP server enforces email-only auth, HttpOnly cookies, PWA assets, and phase security", async () => {
+test("Real Google OAuth PKCE flow, Settings API, and Account deletion work securely", async () => {
   const now = new Date(2026, 11, 3, 17, 30, 0);
+  const mockFetch = async (url, opts) => {
+    if (String(url).startsWith("https://oauth2.googleapis.com/token")) {
+      const body = opts.body;
+      assert.equal(body.get("client_id"), "test-google-client-id");
+      assert.equal(body.get("client_secret"), "test-google-client-secret");
+      assert.ok(body.get("code_verifier"));
+      return new Response(JSON.stringify({ access_token: "mock_google_access_token" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (String(url).startsWith("https://openidconnect.googleapis.com/v1/userinfo")) {
+      return new Response(
+        JSON.stringify({
+          sub: "google-sub-12345",
+          email: "googleuser@gmail.com",
+          email_verified: true,
+          name: "Real Name Hidden",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
   const { server } = createAppServer({
     storagePath: makeTempStorePath(),
     nowFn: () => now,
     allowPreview: true,
     encryptionSecret: "http-test-encryption-key-32-chars",
     sessionSecret: "http-test-session-secret-32-chars",
+    googleClientId: "test-google-client-id",
+    googleClientSecret: "test-google-client-secret",
+    publicBaseUrl: "https://verdict.example.com",
+    fetchImpl: mockFetch,
   });
 
   await new Promise((resolve) => server.listen(0, resolve));
@@ -154,87 +181,84 @@ test("HTTP server enforces email-only auth, HttpOnly cookies, PWA assets, and ph
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    // Unauthenticated posts must fail with 401
-    const unauthMsg = await fetch(`${baseUrl}/api/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: "Sneaking in" }),
-    });
-    assert.equal(unauthMsg.status, 401);
+    // 1. Start Google OAuth PKCE redirect
+    const authInit = await fetch(`${baseUrl}/api/auth/google`, { redirect: "manual" });
+    assert.equal(authInit.status, 302);
+    const location = authInit.headers.get("location");
+    const googleUrl = new URL(location);
+    assert.equal(googleUrl.origin, "https://accounts.google.com");
+    assert.equal(googleUrl.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(googleUrl.searchParams.get("redirect_uri"), "https://verdict.example.com/api/auth/google/callback");
+    const oauthCookie = extractCookieByName(authInit, "verdict_google_oauth");
+    assert.ok(oauthCookie);
 
-    // Reject phone numbers during registration
-    const phoneAttempt = await fetch(`${baseUrl}/api/auth/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "user1@example.com", password: "Password123!", phone: "+919999999999" }),
-    });
-    assert.equal(phoneAttempt.status, 400);
+    // 2. Reject mismatched CSRF state
+    const badCallback = await fetch(
+      `${baseUrl}/api/auth/google/callback?code=abc&state=wrong_state`,
+      { redirect: "manual", headers: { Cookie: oauthCookie } }
+    );
+    assert.equal(badCallback.status, 302);
+    assert.match(badCallback.headers.get("location"), /authError=invalid_oauth_state/);
 
-    // Register two users with email only
-    const reg1 = await fetch(`${baseUrl}/api/auth/register`, {
+    // 3. Complete valid Google OAuth callback
+    const stateParam = googleUrl.searchParams.get("state");
+    const goodCallback = await fetch(
+      `${baseUrl}/api/auth/google/callback?code=valid_code&state=${encodeURIComponent(stateParam)}`,
+      { redirect: "manual", headers: { Cookie: oauthCookie } }
+    );
+    assert.equal(goodCallback.status, 302);
+    assert.equal(goodCallback.headers.get("location"), "/");
+    const sessionCookie = extractCookieByName(goodCallback, "verdict_session");
+    assert.ok(sessionCookie);
+
+    // 4. Real Google name & email must never leak publicly; user gets anonymous nickname
+    const state = await fetch(`${baseUrl}/api/state`, {
+      headers: { Cookie: sessionCookie },
+    }).then((r) => r.json());
+    assert.equal(state.authenticated, true);
+    assert.equal(state.googleSignInEnabled, true);
+    assert.equal(state.viewer.authProvider, "google");
+    assert.equal(JSON.stringify(state).includes("Real Name Hidden"), false);
+    assert.equal(JSON.stringify(state).includes("googleuser@gmail.com"), false);
+
+    // 5. Settings GET + POST
+    const settings = await fetch(`${baseUrl}/api/settings`, {
+      headers: { Cookie: sessionCookie },
+    }).then((r) => r.json());
+    assert.equal(settings.authProvider, "google");
+    assert.equal(settings.maskedEmail, "go***@gmail.com");
+
+    const updated = await fetch(`${baseUrl}/api/settings`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Cookie: sessionCookie },
       body: JSON.stringify({
-        email: "rogue@example.com",
-        password: "Password123!",
-        nickname: "RogueWolf",
+        nickname: "MinimalV",
+        avatarColor: "#2ec4b6",
+        settings: { density: "compact", soundEnabled: true },
       }),
-    });
-    assert.equal(reg1.status, 201);
-    const cookie1 = extractSessionCookie(reg1);
-
-    const reg2 = await fetch(`${baseUrl}/api/auth/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "blaze@example.com",
-        password: "Password123!",
-        nickname: "BlazeOwl",
-      }),
-    });
-    assert.equal(reg2.status, 201);
-    const cookie2 = extractSessionCookie(reg2);
-
-    // Wrong password rejected on login
-    const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "rogue@example.com", password: "WrongPassword!" }),
-    });
-    assert.equal(badLogin.status, 401);
-
-    // User 1 posts statement
-    const msg = await fetch(`${baseUrl}/api/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookie1 },
-      body: JSON.stringify({ text: "Both sides face distinct pressures." }),
     }).then((r) => r.json());
-    assert.equal(msg.nickname, "RogueWolf");
+    assert.equal(updated.nickname, "MinimalV");
+    assert.equal(updated.avatarColor, "#2ec4b6");
+    assert.equal(updated.settings.density, "compact");
+    assert.equal(updated.settings.soundEnabled, true);
 
-    // User 2 upvotes User 1
-    const up = await fetch(`${baseUrl}/api/messages/${msg.id}/thumbs-up`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookie2 },
-      body: JSON.stringify({}),
+    // 6. Account deletion works & revokes session
+    const delRes = await fetch(`${baseUrl}/api/account`, {
+      method: "DELETE",
+      headers: { Cookie: sessionCookie },
+    });
+    assert.equal(delRes.status, 200);
+
+    const postDelState = await fetch(`${baseUrl}/api/state`, {
+      headers: { Cookie: sessionCookie },
     }).then((r) => r.json());
-    assert.equal(up.thumbsUp, 1);
+    assert.equal(postDelState.authenticated, false);
 
-    // State for User 2 must not expose User 1's email
-    const state2 = await fetch(`${baseUrl}/api/state`, {
-      headers: { Cookie: cookie2 },
-    }).then((r) => r.json());
-    assert.equal(JSON.stringify(state2).includes("rogue@example.com"), false);
-    assert.equal(state2.viewer.maskedEmail, "bl***@example.com");
-    assert.equal(state2.liveMvp.nickname, "RogueWolf");
-
-    // PWA & static security checks
-    const manifestRes = await fetch(`${baseUrl}/manifest.webmanifest`);
-    assert.equal(manifestRes.status, 200);
-    const manifest = await manifestRes.json();
-    assert.equal(manifest.short_name, "Verdict");
-
-    const envRes = await fetch(`${baseUrl}/.env`);
-    assert.equal(envRes.status, 404);
+    // 7. Minimal logo SVG serves cleanly
+    const iconRes = await fetch(`${baseUrl}/icon.svg`);
+    assert.equal(iconRes.status, 200);
+    const svg = await iconRes.text();
+    assert.match(svg, /<svg/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

@@ -2,50 +2,52 @@
 
 **Verdict** is a mobile-first Progressive Web App (PWA) and browser debate game where the chat room opens **strictly for 2 hours daily (5:00 PM – 7:00 PM)**.
 
-## Core Mechanics
-- **2-Hour Live Arena (5:00 PM – 7:00 PM):** Everyone can join and debate live in real time. Outside this 2-hour window, chatting is locked.
-- **22-Hour Topic Voting:** For the remaining 22 hours, users vote on controversial, engaging topics (*Girls vs Boys*, *India vs Foreign*, *Politics*, etc.) or propose new ones. At 5:00 PM, the highest-voted topic automatically unlocks for the live session.
-- **Nickname-Only Anonymity:** Real names and email addresses are never shown to other players—only anonymous nicknames.
-- **Thumbs-Up Points & MVP of the Day:** Players tap 👍 on strong statements (self-voting is blocked). At 7:00 PM, the author of the highest-thumbed statement is crowned **MVP of the Day** alongside the winning topic in the Hall of Fame.
+## Phase-Separated Experience
+- **5:00 PM – 7:00 PM (Live Arena):** Users see **only** the winning topic of the day and the real-time anonymous chat page with 👍 thumbs-up voting. Topic voting is hidden.
+- **Remaining 22 Hours (7:00 PM – 5:00 PM):** Live chat is hidden and locked. Users see **only** the voting & topic suggestion page to decide the next 5:00 PM – 7:00 PM debate.
+- **MVP Page:** Shows the **MVP of the Day**, statement leaderboard, and Hall of Fame.
+- **Settings Page:** Customize anonymous nickname, avatar color swatch, chat density, audio chime, view encrypted login status, sign out, or delete account.
 
-## Security & Email-Only Encryption
-- **Email-Only Auth (Zero Phone Numbers):** Accounts register and sign in using Email ID + Password only.
-- **AES-256-GCM Encryption at Rest:** User emails and chat statements are encrypted with `APP_ENCRYPTION_KEY` (`v1:<iv>:<authTag>:<ciphertext>`) before persisting to disk.
-- **HMAC-SHA256 Blind Indexing:** Emails are indexed via keyed HMAC for login lookup without storing plaintext emails.
-- **Salted `scrypt` Passwords + Timing-Safe Verification:** Passwords use per-user 16-byte random salts and `crypto.timingSafeEqual`.
-- **Signed `HttpOnly` Sessions & Security Headers:** Sessions use HMAC-SHA256 tokens in `HttpOnly; SameSite=Lax` cookies (`Secure` under HTTPS), plus CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and auth rate limiting.
+## Real Google Sign-In & Email Encryption
+- **Google OAuth 2.0 + PKCE (`S256`):** Server-side authorization code exchange (`GET /api/auth/google` → `GET /api/auth/google/callback`). Google real names are never exposed to other users—only an anonymous nickname is shown.
+- **Encrypted Email-Only Auth:** Email + Password option (zero phone numbers), AES-256-GCM encryption at rest (`APP_ENCRYPTION_KEY`), HMAC-SHA256 blind indexing, `scrypt` salted password hashes, and `HttpOnly; SameSite=Lax` signed session cookies.
 
-## Mobile & Browser Support
-- **Mobile PWA:** Installable on iOS Safari and Android Chrome via `manifest.webmanifest` (*Add to Home Screen*) with a bottom tab bar (`Arena`, `MVP`, `Account`), 44px+ touch targets, and safe-area inset padding.
-- **Desktop Browser:** Responsive multi-column layout with real-time Server-Sent Events (SSE) updates.
+### Google Sign-In Setup (2 minutes)
+1. Open [Google Cloud Console](https://console.cloud.google.com/apis/credentials) → **Create Credentials** → **OAuth client ID** → **Web application**.
+2. Add **Authorized redirect URIs**:
+   - `http://localhost:3000/api/auth/google/callback` (local dev)
+   - `https://verdict-app-twilight-starlight-2994.fly.dev/api/auth/google/callback` (Fly.io)
+   - `https://<your-render-service>.onrender.com/api/auth/google/callback` (Render)
+3. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `PUBLIC_BASE_URL` on Render / Fly.io (or in `.env` locally).
+
+## Updating Existing Deployments (Render & Fly.io)
+### 1. Update Fly.io (`verdict-app-twilight-starlight-2994`)
+```bash
+# Set required secrets once (if not already set):
+flyctl secrets set \
+  APP_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+  APP_SESSION_SECRET="$(openssl rand -hex 32)" \
+  GOOGLE_CLIENT_ID="your-client-id" \
+  GOOGLE_CLIENT_SECRET="your-client-secret" \
+  PUBLIC_BASE_URL="https://verdict-app-twilight-starlight-2994.fly.dev"
+
+# Deploy latest main branch:
+flyctl deploy --remote-only
+```
+
+### 2. Update Render
+- If **Auto-Deploy** is enabled on Render for `pranavsomawar17/Verdict` (`main`), pushing to GitHub automatically triggers a new build & deploy.
+- Otherwise click **Manual Deploy → Deploy latest commit** in your Render dashboard, and add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `PUBLIC_BASE_URL` under **Environment**.
+
+### 3. Automatic CI/CD via GitHub Actions
+`.github/workflows/ci.yml` runs tests, type-checks, syntax checks, and Docker build validation on every push/PR, and automatically deploys on push to `main` when you add these GitHub repository secrets (**Settings → Secrets and variables → Actions**):
+- `FLY_API_TOKEN` (generate with `flyctl tokens create deploy -x 999999h`)
+- `RENDER_DEPLOY_HOOK_URL` (optional: copy from Render **Settings → Deploy Hook**)
 
 ## Local Development
 ```bash
 cp .env.example .env
-# Edit .env with random 64-hex secrets for APP_ENCRYPTION_KEY and APP_SESSION_SECRET
 npm install
+npm test
 npm start
 ```
-Run tests and static checks:
-```bash
-npm test
-npm run check
-```
-
-## Free Deployment Options
-1. **Render (Free Web Service — Easiest via `render.yaml`):**
-   - Push this repo to GitHub (`pranavsomawar17/Verdict`).
-   - Go to [Render](https://render.com) → **New +** → **Blueprint** → select `Verdict`.
-   - Render reads `render.yaml`, auto-generates `APP_ENCRYPTION_KEY` & `APP_SESSION_SECRET`, sets `ARENA_TIMEZONE=Asia/Kolkata`, and deploys for **\$0/month**.
-   - *(Note: Free tier web services spin down after inactivity and have ephemeral local disk; attach a persistent disk or database later if you need multi-week persistence across deploys.)*
-2. **Koyeb (Free Nano Service via `Dockerfile`):**
-   - Connect your GitHub repo on [Koyeb](https://www.koyeb.com), choose **Docker** build, set env vars (`NODE_ENV=production`, `APP_ENCRYPTION_KEY`, `APP_SESSION_SECRET`, `ARENA_TIMEZONE=Asia/Kolkata`), and deploy on the free tier.
-3. **Hugging Face Spaces / Fly.io:**
-   - The included `Dockerfile` runs `node server.mjs` on `PORT` (default `3000`) with zero external build steps.
-
-## CI Pipeline
-GitHub Actions workflow in `.github/workflows/ci.yml` runs on every push and pull request to `main`:
-- Verifies `.env` / `.env.local` are never committed
-- Runs `npx tsc --noEmit` and `node --check` syntax checks
-- Runs `npm test` (time window, encryption, auth, anonymity, voting, MVP tests)
-- Validates the production `Dockerfile` build
