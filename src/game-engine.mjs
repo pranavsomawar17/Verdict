@@ -37,42 +37,36 @@ export const DEFAULT_TOPICS = [
     title: "Girls vs Boys: Who actually has it harder in modern society?",
     category: "Gender & Society",
     description: "Career pressure, expectations, dating, mental health — bring your sharpest arguments.",
-    votes: 18,
   },
   {
     id: "topic-india-vs-foreign",
     title: "India vs Foreign: Build at home or move abroad for a better life?",
     category: "Culture & Lifestyle",
     description: "Cost of living, tech opportunities, family ties, quality of life — where do you stand?",
-    votes: 15,
   },
   {
     id: "topic-politics",
     title: "Politics: Should voting be mandatory and social media banned in elections?",
     category: "Politics",
     description: "Democracy, propaganda, youth engagement, accountability — keep it civil, keep it spicy.",
-    votes: 12,
   },
   {
     id: "topic-ai-vs-humans",
     title: "AI vs Humans: Will AI elevate workers or replace most white-collar jobs?",
     category: "Tech & Future",
     description: "Productivity boom vs mass displacement — is regulation too slow or too strict?",
-    votes: 9,
   },
   {
     id: "topic-love-vs-arranged",
     title: "Love vs Arranged Marriage: Which model actually works better long term?",
     category: "Relationships",
     description: "Compatibility, family values, independence, expectations in 2026.",
-    votes: 7,
   },
   {
     id: "topic-wfh-vs-office",
     title: "WFH vs Office: Is remote work saving sanity or destroying mentorship?",
     category: "Work & Culture",
     description: "Freedom and focus vs spontaneous collaboration and career growth.",
-    votes: 6,
   },
 ];
 
@@ -214,7 +208,6 @@ export function createInitialStore() {
       title: t.title,
       category: t.category,
       description: t.description,
-      seedVotes: t.votes,
       voterIds: [],
       createdAt: new Date(Date.now() - (DEFAULT_TOPICS.length - index) * 60_000).toISOString(),
       proposedByNickname: "VerdictHost",
@@ -228,7 +221,7 @@ export class VerdictGameEngine {
   constructor({
     storagePath = null,
     nowFn = () => new Date(),
-    allowPreview = true,
+    allowPreview = process.env.ALLOW_TIME_PREVIEW === "true",
     encryptionSecret = process.env.APP_ENCRYPTION_KEY || "verdict-dev-only-key-32-chars-min",
     timeZone = process.env.ARENA_TIMEZONE || null,
     resolveMxFn = null,
@@ -254,7 +247,15 @@ export class VerdictGameEngine {
             users: parsed.users || {},
             emailIndex: parsed.emailIndex || {},
             oauthIndex: parsed.oauthIndex || {},
-            topics: parsed.topics || [],
+            topics: (parsed.topics || []).map((t) => ({
+              id: t.id,
+              title: t.title,
+              category: t.category,
+              description: t.description,
+              voterIds: Array.isArray(t.voterIds) ? t.voterIds : [],
+              createdAt: t.createdAt,
+              proposedByNickname: t.proposedByNickname || "VerdictHost",
+            })),
             activeSession: parsed.activeSession || null,
             hallOfFame: parsed.hallOfFame || [],
           };
@@ -269,7 +270,9 @@ export class VerdictGameEngine {
   #saveStore() {
     if (!this.storagePath) return;
     fs.mkdirSync(path.dirname(this.storagePath), { recursive: true });
-    fs.writeFileSync(this.storagePath, JSON.stringify(this.store, null, 2), "utf8");
+    const tmpPath = `${this.storagePath}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(this.store, null, 2), "utf8");
+    fs.renameSync(tmpPath, this.storagePath);
   }
 
   #readMessageText(msg) {
@@ -302,7 +305,7 @@ export class VerdictGameEngine {
   }
 
   getTopicVoteCount(topic) {
-    return (topic.seedVotes || 0) + (topic.voterIds?.length || 0);
+    return Array.isArray(topic.voterIds) ? topic.voterIds.length : 0;
   }
 
   getRankedTopics() {
@@ -680,15 +683,19 @@ export class VerdictGameEngine {
       throw Object.assign(new Error("Topic not found."), { status: 404 });
     }
 
+    const alreadyVoted = (target.voterIds || []).includes(user.id);
     for (const topic of this.store.topics) {
       topic.voterIds = (topic.voterIds || []).filter((uid) => uid !== user.id);
     }
-    target.voterIds.push(user.id);
+    if (!alreadyVoted) {
+      target.voterIds.push(user.id);
+    }
     this.#saveStore();
 
     return {
-      votedTopicId: target.id,
+      votedTopicId: alreadyVoted ? null : target.id,
       votes: this.getTopicVoteCount(target),
+      voted: !alreadyVoted,
     };
   }
 
@@ -716,7 +723,6 @@ export class VerdictGameEngine {
       title: cleanTitle,
       category: cleanCategory,
       description: cleanDesc || "Community-submitted controversial debate topic.",
-      seedVotes: 0,
       voterIds: [],
       createdAt: this.nowFn().toISOString(),
       proposedByNickname: user.nickname,
@@ -945,6 +951,7 @@ export class VerdictGameEngine {
       authenticated: Boolean(viewer),
       viewer,
       userVotedTopicId,
+      totalTopicVotes: topics.reduce((sum, t) => sum + t.votes, 0),
       leadingTopic: topics[0] || null,
       topics,
       activeSession: session

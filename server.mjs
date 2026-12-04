@@ -167,7 +167,7 @@ function resolveRequestOrigin(req, isHttps, publicBaseUrl) {
 export function createAppServer({
   storagePath = path.join(__dirname, "data", "verdict-store.json"),
   nowFn = () => new Date(),
-  allowPreview = process.env.ALLOW_TIME_PREVIEW !== "false",
+  allowPreview = process.env.ALLOW_TIME_PREVIEW === "true",
   encryptionSecret = process.env.APP_ENCRYPTION_KEY || "verdict-dev-only-key-32-chars-min",
   sessionSecret = process.env.APP_SESSION_SECRET || "verdict-dev-session-secret-32-min",
   timeZone = process.env.ARENA_TIMEZONE || null,

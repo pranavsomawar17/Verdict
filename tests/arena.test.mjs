@@ -177,6 +177,72 @@ test("MVP counter increments on win and chat visibility setting controls public 
   assert.equal(engine.getUserSettings(bob.id).mvpCount, 1); // Personal profile counter still 1
 });
 
+test("Real backend vote counters start at zero, toggle cleanly, and late joiners see full 2-hour chat after restart", async () => {
+  const storePath = makeTempStorePath();
+  let currentNow = new Date(2026, 11, 3, 14, 0, 0); // 2:00 PM Voting
+  const engine = new VerdictGameEngine({
+    storagePath: storePath,
+    nowFn: () => currentNow,
+    resolveMxFn: mockValidMx,
+  });
+
+  // Strict live mode is default (preview disabled unless opted in)
+  assert.equal(engine.allowPreview, false);
+  assert.throws(() => engine.setPreviewMode("live"), /disabled/);
+
+  const alice = await engine.registerWithEmail({
+    email: "alice1@gmail.com",
+    password: "Password123!",
+    nickname: "AliceNick",
+  });
+  const bob = await engine.registerWithEmail({
+    email: "bob1@gmail.com",
+    password: "Password123!",
+    nickname: "BobNick",
+  });
+
+  const initial = engine.getStateForViewer(alice.id);
+  assert.equal(initial.totalTopicVotes, 0);
+  assert.ok(initial.topics.every((t) => t.votes === 0));
+
+  const v1 = engine.voteForTopic(alice.id, "topic-politics");
+  assert.equal(v1.votes, 1);
+  assert.equal(v1.voted, true);
+
+  // Toggling same topic removes vote back to 0
+  const vToggle = engine.voteForTopic(alice.id, "topic-politics");
+  assert.equal(vToggle.votes, 0);
+  assert.equal(vToggle.voted, false);
+
+  engine.voteForTopic(alice.id, "topic-politics");
+  engine.voteForTopic(bob.id, "topic-politics");
+
+  // Advance to 5:05 PM -> early user posts 2 messages
+  currentNow = new Date(2026, 11, 3, 17, 5, 0);
+  engine.postMessage(alice.id, "First 5:05 PM point.");
+  engine.postMessage(bob.id, "Second 5:05 PM point.");
+
+  // Simulate server restart at 6:30 PM -> late joiner Carol registers and sees ALL messages from 5 PM
+  currentNow = new Date(2026, 11, 3, 18, 30, 0);
+  const restartedEngine = new VerdictGameEngine({
+    storagePath: storePath,
+    nowFn: () => currentNow,
+    resolveMxFn: mockValidMx,
+  });
+
+  const carol = await restartedEngine.registerWithEmail({
+    email: "carol1@gmail.com",
+    password: "Password123!",
+    nickname: "LateJoiner",
+  });
+  const lateState = restartedEngine.getStateForViewer(carol.id);
+  assert.equal(lateState.clock.isChatOpen, true);
+  assert.equal(lateState.activeSession.topicId, "topic-politics");
+  assert.equal(lateState.messages.length, 2);
+  assert.equal(lateState.messages[0].text, "First 5:05 PM point.");
+  assert.equal(lateState.messages[1].text, "Second 5:05 PM point.");
+});
+
 test("Real Google OAuth PKCE flow, Settings API, and Account deletion work securely", async () => {
   const now = new Date(2026, 11, 3, 17, 30, 0);
   const mockFetch = async (url, opts) => {

@@ -5,6 +5,8 @@ let authMode = "login"; // "login" | "register"
 let activePage = "arena"; // "arena" | "mvp" | "settings"
 let selectedColor = null;
 let lastMessageCount = 0;
+let chatInitialized = false;
+let forceScrollToBottom = false;
 
 const el = {
   loginPage: document.getElementById("login-page"),
@@ -48,9 +50,16 @@ const el = {
   activeTopicCategory: document.getElementById("active-topic-category"),
   activeTopicTitle: document.getElementById("active-topic-title"),
   activeTopicDesc: document.getElementById("active-topic-desc"),
+  chatMsgCount: document.getElementById("chat-msg-count"),
+  scrollTopBtn: document.getElementById("scroll-top-btn"),
+  scrollBottomBtn: document.getElementById("scroll-bottom-btn"),
+  shareLiveBtn: document.getElementById("share-live-btn"),
+  newMsgsPill: document.getElementById("new-msgs-pill"),
   chatFeed: document.getElementById("chat-feed"),
   chatForm: document.getElementById("chat-form"),
   chatInput: document.getElementById("chat-input"),
+  totalVotesPill: document.getElementById("total-votes-pill"),
+  shareVoteBtn: document.getElementById("share-vote-btn"),
 
   topicsList: document.getElementById("topics-list"),
   proposeForm: document.getElementById("propose-form"),
@@ -222,18 +231,48 @@ function renderTopbar(state) {
   updateCountdown();
 }
 
+async function shareVerdict(context) {
+  const url = window.location.origin;
+  const text =
+    context === "live"
+      ? `Join today's 5–7 PM anonymous debate on Verdict: "${latestState?.activeSession?.topicTitle || "Live Topic"}"`
+      : `Vote on today's 5–7 PM debate topic on Verdict! Leading: "${latestState?.leadingTopic?.title || "Pick tonight's topic"}"`;
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "Verdict — 5–7 PM Debate", text, url });
+      return;
+    } catch {
+      // Fall back to clipboard if cancelled or unavailable
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(`${text}\n${url}`);
+    showToast("Invite link copied to clipboard!");
+  } catch {
+    showToast(`Share URL: ${url}`);
+  }
+}
+
 function renderChat(state) {
   const { activeSession, messages, liveMvp } = state;
   if (!activeSession) return;
 
+  const prevScrollTop = el.chatFeed.scrollTop;
+  const prevScrollHeight = el.chatFeed.scrollHeight;
+  const wasNearBottom =
+    !chatInitialized ||
+    prevScrollHeight - prevScrollTop - el.chatFeed.clientHeight < 90;
+
   el.activeTopicCategory.textContent = activeSession.topicCategory;
   el.activeTopicTitle.textContent = activeSession.topicTitle;
   el.activeTopicDesc.textContent = activeSession.topicDescription || "";
+  el.chatMsgCount.textContent = `${messages.length} statement${messages.length === 1 ? "" : "s"} since 5:00 PM`;
 
+  const hasNewMessages = lastMessageCount > 0 && messages.length > lastMessageCount;
   if (
     state.viewer?.settings?.soundEnabled &&
-    lastMessageCount > 0 &&
-    messages.length > lastMessageCount
+    hasNewMessages
   ) {
     const newest = messages[messages.length - 1];
     if (!newest.isMine) {
@@ -244,6 +283,8 @@ function renderChat(state) {
 
   el.chatFeed.replaceChildren();
   if (messages.length === 0) {
+    chatInitialized = true;
+    el.newMsgsPill.classList.add("hidden");
     const empty = document.createElement("div");
     empty.className = "empty-state";
     empty.textContent =
@@ -325,10 +366,21 @@ function renderChat(state) {
     el.chatFeed.appendChild(card);
   }
 
-  el.chatFeed.scrollTop = el.chatFeed.scrollHeight;
+  chatInitialized = true;
+  if (wasNearBottom || forceScrollToBottom) {
+    forceScrollToBottom = false;
+    el.chatFeed.scrollTop = el.chatFeed.scrollHeight;
+    el.newMsgsPill.classList.add("hidden");
+  } else {
+    el.chatFeed.scrollTop = prevScrollTop;
+    if (hasNewMessages) {
+      el.newMsgsPill.classList.remove("hidden");
+    }
+  }
 }
 
 function renderTopics(state) {
+  el.totalVotesPill.textContent = `${state.totalTopicVotes || 0} total vote${(state.totalTopicVotes || 0) === 1 ? "" : "s"}`;
   const maxVotes = Math.max(1, ...state.topics.map((t) => t.votes));
   el.topicsList.replaceChildren();
 
@@ -640,17 +692,43 @@ for (const btn of document.querySelectorAll(".dnav-btn, .mnav-btn")) {
   btn.addEventListener("click", () => switchPage(btn.dataset.page));
 }
 
+el.scrollTopBtn.addEventListener("click", () => {
+  el.chatFeed.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+el.scrollBottomBtn.addEventListener("click", () => {
+  el.newMsgsPill.classList.add("hidden");
+  el.chatFeed.scrollTo({ top: el.chatFeed.scrollHeight, behavior: "smooth" });
+  el.chatInput.focus();
+});
+
+el.newMsgsPill.addEventListener("click", () => {
+  el.newMsgsPill.classList.add("hidden");
+  el.chatFeed.scrollTo({ top: el.chatFeed.scrollHeight, behavior: "smooth" });
+});
+
+el.chatFeed.addEventListener("scroll", () => {
+  if (el.chatFeed.scrollHeight - el.chatFeed.scrollTop - el.chatFeed.clientHeight < 60) {
+    el.newMsgsPill.classList.add("hidden");
+  }
+});
+
+el.shareLiveBtn.addEventListener("click", () => shareVerdict("live"));
+el.shareVoteBtn.addEventListener("click", () => shareVerdict("vote"));
+
 el.chatForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = el.chatInput.value.trim();
   if (!text) return;
   try {
+    forceScrollToBottom = true;
     await api("/api/messages", {
       method: "POST",
       body: JSON.stringify({ text }),
     });
     el.chatInput.value = "";
   } catch (err) {
+    forceScrollToBottom = false;
     showToast(err.message);
   }
 });

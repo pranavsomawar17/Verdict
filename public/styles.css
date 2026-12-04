@@ -699,6 +699,72 @@ button {
   font-size: 1.12rem;
 }
 
+.chat-nav-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chat-nav-left {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mini-nav-btn {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mini-nav-btn:hover {
+  color: var(--text);
+  border-color: var(--amber);
+}
+
+.mini-nav-btn.accent {
+  color: var(--amber);
+  border-color: rgba(245, 165, 36, 0.45);
+}
+
+.chat-feed-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.new-msgs-pill {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--amber);
+  color: #090c12;
+  border: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+.voting-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 .chat-feed {
   flex: 1;
   display: flex;

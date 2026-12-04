@@ -294,12 +294,24 @@
               <div class="topic-bar-meta">
                 <span class="badge badge-live">LIVE 5–7 PM</span>
                 <span id="active-topic-category" class="badge"></span>
+                <span id="chat-msg-count" class="muted tiny">0 statements</span>
               </div>
               <h2 id="active-topic-title" class="topic-title"></h2>
               <p id="active-topic-desc" class="muted"></p>
             </div>
 
-            <div id="chat-feed" class="chat-feed"></div>
+            <div class="chat-nav-bar">
+              <div class="chat-nav-left">
+                <button type="button" id="scroll-top-btn" class="mini-nav-btn">↑ Read from 5:00 PM</button>
+                <button type="button" id="scroll-bottom-btn" class="mini-nav-btn">↓ Jump to Chat</button>
+              </div>
+              <button type="button" id="share-live-btn" class="mini-nav-btn accent">Share Debate</button>
+            </div>
+
+            <div class="chat-feed-wrap">
+              <div id="chat-feed" class="chat-feed"></div>
+              <button type="button" id="new-msgs-pill" class="new-msgs-pill hidden">↓ New messages</button>
+            </div>
 
             <form id="chat-form" class="chat-composer">
               <input
@@ -327,6 +339,10 @@
               <div class="voting-timer-box">
                 <span class="muted tiny">OPENS IN</span>
                 <strong id="voting-countdown" class="mono timer-lg">--:--:--</strong>
+                <div class="voting-meta-row">
+                  <span id="total-votes-pill" class="muted tiny">0 total votes</span>
+                  <button type="button" id="share-vote-btn" class="mini-nav-btn accent">Share</button>
+                </div>
               </div>
             </div>
 
