@@ -11,6 +11,12 @@ const el = {
   appShell: document.getElementById("app-shell"),
   authSchedulePill: document.getElementById("auth-schedule-pill"),
   authErrorBanner: document.getElementById("auth-error-banner"),
+  welcomeSplash: document.getElementById("welcome-splash"),
+  authFormPanel: document.getElementById("auth-form-panel"),
+  showLoginBtn: document.getElementById("show-login-btn"),
+  showSignupBtn: document.getElementById("show-signup-btn"),
+  backToWelcomeBtn: document.getElementById("back-to-welcome-btn"),
+  authPanelTitle: document.getElementById("auth-panel-title"),
   googleBtn: document.getElementById("google-signin-btn"),
   googleConfigNote: document.getElementById("google-config-note"),
   loginTabSignin: document.getElementById("login-tab-signin"),
@@ -57,10 +63,12 @@ const el = {
   leaderboardList: document.getElementById("leaderboard-list"),
   hallOfFameList: document.getElementById("hall-of-fame-list"),
 
+  settingsMvpCount: document.getElementById("settings-mvp-count"),
   settingsAvatar: document.getElementById("settings-avatar"),
   colorSwatches: document.getElementById("color-swatches"),
   settingsNickname: document.getElementById("settings-nickname"),
   settingsRerollBtn: document.getElementById("settings-reroll-btn"),
+  settingsShowMvp: document.getElementById("settings-show-mvp"),
   settingsCompact: document.getElementById("settings-compact"),
   settingsSound: document.getElementById("settings-sound"),
   settingsSaveBtn: document.getElementById("settings-save-btn"),
@@ -138,12 +146,26 @@ function setAuthMode(mode) {
   el.loginTabSignin.classList.toggle("active", mode === "login");
   el.loginTabRegister.classList.toggle("active", mode === "register");
   el.loginNickGroup.classList.toggle("hidden", mode === "login");
+  el.authPanelTitle.textContent =
+    mode === "register" ? "Create your Verdict account" : "Login to Verdict";
   el.loginPassword.setAttribute(
     "autocomplete",
     mode === "register" ? "new-password" : "current-password"
   );
   el.loginSubmitBtn.textContent =
-    mode === "register" ? "Create Encrypted Account" : "Sign In";
+    mode === "register" ? "Sign up with Email" : "Login";
+}
+
+function openAuthForm(mode) {
+  setAuthMode(mode);
+  el.welcomeSplash.classList.add("hidden");
+  el.authFormPanel.classList.remove("hidden");
+  el.loginEmail.focus();
+}
+
+function showWelcomeSplash() {
+  el.authFormPanel.classList.add("hidden");
+  el.welcomeSplash.classList.remove("hidden");
 }
 
 function switchPage(page) {
@@ -169,9 +191,9 @@ function updateCountdown() {
   el.votingCountdown.textContent = formatted;
 
   if (latestState.clock.isChatOpen) {
-    el.authSchedulePill.textContent = `🟢 LIVE 5–7 PM • Closes in ${formatted}`;
+    el.authSchedulePill.textContent = `🟢 LIVE 5–7 PM • ${formatted}`;
   } else {
-    el.authSchedulePill.textContent = `🔒 Topic Voting Open • 5 PM starts in ${formatted}`;
+    el.authSchedulePill.textContent = `🔒 Voting • 5 PM in ${formatted}`;
   }
 }
 
@@ -246,10 +268,18 @@ function renderChat(state) {
     nameSpan.textContent = msg.isMine ? `${msg.nickname} (You)` : msg.nickname;
     author.appendChild(nameSpan);
 
+    // Author's historical MVP count badge (only shown if author opted ON in Settings)
+    if (msg.authorMvpCount && msg.authorMvpCount > 0) {
+      const mvpCountBadge = document.createElement("span");
+      mvpCountBadge.className = "badge badge-amber";
+      mvpCountBadge.textContent = `👑 ${msg.authorMvpCount}× MVP`;
+      author.appendChild(mvpCountBadge);
+    }
+
     if (isMvp) {
       const mvpTag = document.createElement("span");
-      mvpTag.className = "badge badge-amber";
-      mvpTag.textContent = "👑 MVP";
+      mvpTag.className = "badge badge-live";
+      mvpTag.textContent = "LEADING TODAY";
       author.appendChild(mvpTag);
     }
 
@@ -486,9 +516,11 @@ async function loadSettingsPage() {
   try {
     const s = await api("/api/settings");
     selectedColor = s.avatarColor;
+    el.settingsMvpCount.textContent = String(s.mvpCount || 0);
     el.settingsNickname.value = s.nickname;
     el.settingsAvatar.style.backgroundColor = s.avatarColor;
     el.settingsAvatar.textContent = s.nickname.slice(0, 2).toUpperCase();
+    el.settingsShowMvp.checked = s.settings.showMvpCountInChat !== false;
     el.settingsCompact.checked = s.settings.density === "compact";
     el.settingsSound.checked = Boolean(s.settings.soundEnabled);
     el.settingsProvider.textContent =
@@ -533,7 +565,6 @@ function renderState(state) {
 
   renderTopbar(state);
 
-  // Strict phase separation inside Arena page
   if (state.clock.isChatOpen) {
     el.liveChatView.classList.remove("hidden");
     el.votingView.classList.add("hidden");
@@ -574,6 +605,9 @@ function checkAuthUrlErrors() {
   window.history.replaceState({}, document.title, "/");
 }
 
+el.showLoginBtn.addEventListener("click", () => openAuthForm("login"));
+el.showSignupBtn.addEventListener("click", () => openAuthForm("register"));
+el.backToWelcomeBtn.addEventListener("click", showWelcomeSplash);
 el.loginTabSignin.addEventListener("click", () => setAuthMode("login"));
 el.loginTabRegister.addEventListener("click", () => setAuthMode("register"));
 
@@ -658,6 +692,7 @@ el.settingsSaveBtn.addEventListener("click", async () => {
         nickname: el.settingsNickname.value,
         avatarColor: selectedColor,
         settings: {
+          showMvpCountInChat: el.settingsShowMvp.checked,
           density: el.settingsCompact.checked ? "compact" : "comfortable",
           soundEnabled: el.settingsSound.checked,
         },
@@ -673,6 +708,7 @@ el.settingsSaveBtn.addEventListener("click", async () => {
 el.settingsLogoutBtn.addEventListener("click", async () => {
   try {
     await api("/api/auth/logout", { method: "POST", body: JSON.stringify({}) });
+    showWelcomeSplash();
     const next = await api("/api/state");
     renderState(next);
     connectStream();
@@ -687,6 +723,7 @@ el.settingsDeleteBtn.addEventListener("click", async () => {
   }
   try {
     await api("/api/account", { method: "DELETE" });
+    showWelcomeSplash();
     const next = await api("/api/state");
     renderState(next);
     connectStream();

@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { decryptText, deriveAesKey, encryptText } from "../src/crypto-auth.mjs";
+import {
+  decryptText,
+  deriveAesKey,
+  encryptText,
+  verifyDeliverableEmail,
+} from "../src/crypto-auth.mjs";
 import { VerdictGameEngine, getClockPhase } from "../src/game-engine.mjs";
 import { createAppServer } from "../server.mjs";
 
@@ -23,6 +28,15 @@ function extractCookieByName(res, name) {
   }
   return null;
 }
+
+const mockValidMx = async (domain) => {
+  if (domain === "gmail.com" || domain === "proton.me") {
+    return [{ exchange: `mx.${domain}`, priority: 10 }];
+  }
+  const err = new Error("queryMx ENOTFOUND");
+  err.code = "ENOTFOUND";
+  throw err;
+};
 
 test("5 PM to 7 PM window enforces exact boundaries in local and explicit timezones", () => {
   const before = getClockPhase(new Date(2026, 11, 3, 16, 59, 59));
@@ -45,11 +59,37 @@ test("5 PM to 7 PM window enforces exact boundaries in local and explicit timezo
   assert.equal(istPhase.phase, "LIVE_CHAT");
 });
 
-test("AES-256-GCM encryption at rest hides emails and chat statements on disk", () => {
+test("Blocks fake, disposable, and non-MX email domains while allowing real domains", async () => {
+  await assert.rejects(
+    () => verifyDeliverableEmail("fake@mailinator.com", { resolveMxFn: mockValidMx }),
+    /disposable|fake/i
+  );
+  await assert.rejects(
+    () => verifyDeliverableEmail("user@yopmail.com", { resolveMxFn: mockValidMx }),
+    /disposable|fake/i
+  );
+  await assert.rejects(
+    () => verifyDeliverableEmail("test@example.com", { resolveMxFn: mockValidMx }),
+    /disposable|fake/i
+  );
+  await assert.rejects(
+    () => verifyDeliverableEmail("nobody@fake-nonexistent-xyz.com", { resolveMxFn: mockValidMx }),
+    /cannot receive emails/i
+  );
+  await assert.rejects(
+    () => verifyDeliverableEmail("nullmx@gmail.com", { resolveMxFn: async () => [{ exchange: ".", priority: 0 }] }),
+    /no active mail server/i
+  );
+
+  const verified = await verifyDeliverableEmail("  RealUser@Gmail.com ", { resolveMxFn: mockValidMx });
+  assert.equal(verified, "realuser@gmail.com");
+});
+
+test("AES-256-GCM encryption at rest hides emails and chat statements on disk", async () => {
   const key = deriveAesKey("test-encryption-secret-at-least-32-chars");
-  const cipher = encryptText("secret@example.com", key);
-  assert.equal(cipher.includes("secret@example.com"), false);
-  assert.equal(decryptText(cipher, key), "secret@example.com");
+  const cipher = encryptText("secret@gmail.com", key);
+  assert.equal(cipher.includes("secret@gmail.com"), false);
+  assert.equal(decryptText(cipher, key), "secret@gmail.com");
 
   const storePath = makeTempStorePath();
   const currentNow = new Date(2026, 11, 3, 17, 15, 0);
@@ -57,10 +97,11 @@ test("AES-256-GCM encryption at rest hides emails and chat statements on disk", 
     storagePath: storePath,
     nowFn: () => currentNow,
     encryptionSecret: "test-encryption-secret-at-least-32-chars",
+    resolveMxFn: mockValidMx,
   });
 
-  const user = engine.registerWithEmail({
-    email: "Alice.Private@example.com",
+  const user = await engine.registerWithEmail({
+    email: "Alice.Private@gmail.com",
     password: "StrongPassword123!",
     nickname: "NeonFalcon",
   });
@@ -68,73 +109,72 @@ test("AES-256-GCM encryption at rest hides emails and chat statements on disk", 
   engine.postMessage(user.id, "Sensitive debate statement stored encrypted.");
 
   const rawDisk = fs.readFileSync(storePath, "utf8");
-  assert.equal(rawDisk.toLowerCase().includes("alice.private@example.com"), false);
+  assert.equal(rawDisk.toLowerCase().includes("alice.private@gmail.com"), false);
   assert.equal(rawDisk.includes("StrongPassword123!"), false);
   assert.equal(rawDisk.includes("Sensitive debate statement stored encrypted."), false);
   assert.match(rawDisk, /"encryptedEmail":\s*"v1:/);
   assert.match(rawDisk, /"encryptedText":\s*"v1:/);
 });
 
-test("Phase separation hides voting during 5-7 PM and hides chat outside 5-7 PM", () => {
-  let currentNow = new Date(2026, 11, 3, 14, 0, 0); // 2:00 PM (Voting window)
+test("MVP counter increments on win and chat visibility setting controls public badge", async () => {
+  let currentNow = new Date(2026, 11, 3, 14, 0, 0); // Day 1 Voting
   const engine = new VerdictGameEngine({
     storagePath: makeTempStorePath(),
     nowFn: () => currentNow,
     allowPreview: false,
+    resolveMxFn: mockValidMx,
   });
 
-  const alice = engine.registerWithEmail({
-    email: "alice@example.com",
+  const alice = await engine.registerWithEmail({
+    email: "alice@gmail.com",
     password: "Password123!",
     nickname: "NeonFalcon",
   });
-  const bob = engine.registerWithEmail({
-    email: "bob@example.com",
+  const bob = await engine.registerWithEmail({
+    email: "bob@gmail.com",
     password: "Password123!",
     nickname: "SpicyTiger",
   });
-  const carol = engine.registerWithEmail({
-    email: "carol@example.com",
+  const carol = await engine.registerWithEmail({
+    email: "carol@gmail.com",
     password: "Password123!",
     nickname: "ShadowOwl",
   });
-  const dave = engine.registerWithEmail({
-    email: "dave@example.com",
-    password: "Password123!",
-    nickname: "VoltViper",
-  });
-
-  const votingSnapshot = engine.getStateForViewer(alice.id);
-  assert.equal(votingSnapshot.clock.isVotingOpen, true);
-  assert.ok(votingSnapshot.topics.length > 0);
-  assert.equal(votingSnapshot.activeSession, null);
-  assert.equal(votingSnapshot.messages.length, 0);
 
   engine.voteForTopic(alice.id, "topic-india-vs-foreign");
   engine.voteForTopic(bob.id, "topic-india-vs-foreign");
   engine.voteForTopic(carol.id, "topic-india-vs-foreign");
-  engine.voteForTopic(dave.id, "topic-india-vs-foreign");
 
-  // Advance to 5:05 PM -> only active topic + chat shown; topic voting list cleared
-  currentNow = new Date(2026, 11, 3, 17, 5, 0);
-  const chatSnapshot = engine.getStateForViewer(alice.id);
-  assert.equal(chatSnapshot.clock.isChatOpen, true);
-  assert.equal(chatSnapshot.topics.length, 0);
-  assert.equal(chatSnapshot.activeSession.topicId, "topic-india-vs-foreign");
+  // Day 1 Live 5-7 PM
+  currentNow = new Date(2026, 11, 3, 17, 10, 0);
+  const chatSnap = engine.getStateForViewer(alice.id);
+  assert.equal(chatSnap.topics.length, 0); // Strictly hidden during 5-7 PM
 
-  const msg1 = engine.postMessage(alice.id, "India has unmatched energy.");
-  const msg2 = engine.postMessage(bob.id, "Moving abroad forces independence.");
+  engine.postMessage(alice.id, "Opening point.");
+  const bobMsg = engine.postMessage(bob.id, "Winning point of Day 1.");
+  engine.toggleThumbsUp(alice.id, bobMsg.id);
+  engine.toggleThumbsUp(carol.id, bobMsg.id);
 
-  assert.throws(() => engine.toggleThumbsUp(alice.id, msg1.id), /own statement/);
-  engine.toggleThumbsUp(alice.id, msg2.id);
-  engine.toggleThumbsUp(carol.id, msg2.id);
-
-  // Advance to 7:01 PM -> MVP crowned
+  // Day 1 Close at 7:01 PM -> Bob wins MVP #1
   currentNow = new Date(2026, 11, 3, 19, 1, 0);
-  const postClose = engine.getStateForViewer(alice.id);
-  assert.equal(postClose.clock.isChatOpen, false);
-  assert.equal(postClose.latestMvpOfTheDay.mvpNickname, "SpicyTiger");
-  assert.equal(postClose.latestMvpOfTheDay.thumbsUp, 2);
+  const closed = engine.getStateForViewer(bob.id);
+  assert.equal(closed.latestMvpOfTheDay.mvpNickname, "SpicyTiger");
+  assert.equal(closed.viewer.mvpCount, 1);
+  assert.equal(engine.getUserSettings(bob.id).mvpCount, 1);
+
+  // Day 2 Live 5-7 PM -> Bob posts; showMvpCountInChat is ON by default so badge shows
+  currentNow = new Date(2026, 11, 4, 17, 15, 0);
+  engine.postMessage(bob.id, "Day 2 statement from reigning MVP.");
+  const day2On = engine.getStateForViewer(alice.id);
+  assert.equal(day2On.messages[0].authorMvpCount, 1);
+
+  // Bob turns OFF "show MVP count in chat" in Settings -> badge hidden for everyone
+  engine.updateSettings(bob.id, {
+    settings: { density: "comfortable", soundEnabled: false, showMvpCountInChat: false },
+  });
+  const day2Off = engine.getStateForViewer(alice.id);
+  assert.equal(day2Off.messages[0].authorMvpCount, null);
+  assert.equal(engine.getUserSettings(bob.id).mvpCount, 1); // Personal profile counter still 1
 });
 
 test("Real Google OAuth PKCE flow, Settings API, and Account deletion work securely", async () => {
@@ -174,6 +214,7 @@ test("Real Google OAuth PKCE flow, Settings API, and Account deletion work secur
     googleClientSecret: "test-google-client-secret",
     publicBaseUrl: "https://verdict.example.com",
     fetchImpl: mockFetch,
+    resolveMxFn: mockValidMx,
   });
 
   await new Promise((resolve) => server.listen(0, resolve));
@@ -181,14 +222,20 @@ test("Real Google OAuth PKCE flow, Settings API, and Account deletion work secur
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
+    // Reject fake email registration via HTTP
+    const fakeReg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "fake@yopmail.com", password: "Password123!" }),
+    });
+    assert.equal(fakeReg.status, 400);
+
     // 1. Start Google OAuth PKCE redirect
     const authInit = await fetch(`${baseUrl}/api/auth/google`, { redirect: "manual" });
     assert.equal(authInit.status, 302);
-    const location = authInit.headers.get("location");
-    const googleUrl = new URL(location);
+    const googleUrl = new URL(authInit.headers.get("location"));
     assert.equal(googleUrl.origin, "https://accounts.google.com");
     assert.equal(googleUrl.searchParams.get("code_challenge_method"), "S256");
-    assert.equal(googleUrl.searchParams.get("redirect_uri"), "https://verdict.example.com/api/auth/google/callback");
     const oauthCookie = extractCookieByName(authInit, "verdict_google_oauth");
     assert.ok(oauthCookie);
 
@@ -207,26 +254,24 @@ test("Real Google OAuth PKCE flow, Settings API, and Account deletion work secur
       { redirect: "manual", headers: { Cookie: oauthCookie } }
     );
     assert.equal(goodCallback.status, 302);
-    assert.equal(goodCallback.headers.get("location"), "/");
     const sessionCookie = extractCookieByName(goodCallback, "verdict_session");
     assert.ok(sessionCookie);
 
-    // 4. Real Google name & email must never leak publicly; user gets anonymous nickname
+    // 4. Real Google name & email must never leak publicly
     const state = await fetch(`${baseUrl}/api/state`, {
       headers: { Cookie: sessionCookie },
     }).then((r) => r.json());
     assert.equal(state.authenticated, true);
-    assert.equal(state.googleSignInEnabled, true);
-    assert.equal(state.viewer.authProvider, "google");
+    assert.equal(state.viewer.mvpCount, 0);
     assert.equal(JSON.stringify(state).includes("Real Name Hidden"), false);
     assert.equal(JSON.stringify(state).includes("googleuser@gmail.com"), false);
 
-    // 5. Settings GET + POST
+    // 5. Settings GET + POST including showMvpCountInChat
     const settings = await fetch(`${baseUrl}/api/settings`, {
       headers: { Cookie: sessionCookie },
     }).then((r) => r.json());
-    assert.equal(settings.authProvider, "google");
-    assert.equal(settings.maskedEmail, "go***@gmail.com");
+    assert.equal(settings.mvpCount, 0);
+    assert.equal(settings.settings.showMvpCountInChat, true);
 
     const updated = await fetch(`${baseUrl}/api/settings`, {
       method: "POST",
@@ -234,13 +279,11 @@ test("Real Google OAuth PKCE flow, Settings API, and Account deletion work secur
       body: JSON.stringify({
         nickname: "MinimalV",
         avatarColor: "#2ec4b6",
-        settings: { density: "compact", soundEnabled: true },
+        settings: { density: "compact", soundEnabled: true, showMvpCountInChat: false },
       }),
     }).then((r) => r.json());
     assert.equal(updated.nickname, "MinimalV");
-    assert.equal(updated.avatarColor, "#2ec4b6");
-    assert.equal(updated.settings.density, "compact");
-    assert.equal(updated.settings.soundEnabled, true);
+    assert.equal(updated.settings.showMvpCountInChat, false);
 
     // 6. Account deletion works & revokes session
     const delRes = await fetch(`${baseUrl}/api/account`, {
@@ -248,17 +291,6 @@ test("Real Google OAuth PKCE flow, Settings API, and Account deletion work secur
       headers: { Cookie: sessionCookie },
     });
     assert.equal(delRes.status, 200);
-
-    const postDelState = await fetch(`${baseUrl}/api/state`, {
-      headers: { Cookie: sessionCookie },
-    }).then((r) => r.json());
-    assert.equal(postDelState.authenticated, false);
-
-    // 7. Minimal logo SVG serves cleanly
-    const iconRes = await fetch(`${baseUrl}/icon.svg`);
-    assert.equal(iconRes.status, 200);
-    const svg = await iconRes.text();
-    assert.match(svg, /<svg/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

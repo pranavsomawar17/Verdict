@@ -117,121 +117,333 @@ button {
   width: 100%;
 }
 
-/* LOGIN PAGE */
+/* WELCOME & LOGIN PAGE (Crisp mobile-first light theme with debate watermarks & annotations) */
 .login-page {
+  position: relative;
   min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 20px 16px;
-  background: radial-gradient(circle at top, rgba(245, 165, 36, 0.08), transparent 45%), var(--bg);
+  background: #ffffff;
+  color: #18181b;
+  overflow: hidden;
 }
 
-.login-card {
+.bg-decor {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.wm {
+  position: absolute;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: rgba(24, 24, 27, 0.04);
+  white-space: nowrap;
+}
+
+.wm-1 { top: 8%; left: -4%; font-size: 4.5rem; transform: rotate(-12deg); }
+.wm-2 { top: 28%; right: -6%; font-size: 4rem; transform: rotate(10deg); }
+.wm-3 { bottom: 20%; left: -3%; font-size: 4.2rem; transform: rotate(-8deg); }
+.wm-4 { bottom: 6%; right: 4%; font-size: 4.8rem; transform: rotate(14deg); }
+
+.anno {
+  position: absolute;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(24, 24, 27, 0.28);
+  letter-spacing: 0.02em;
+}
+
+.anno-1 { top: 14%; right: 8%; transform: rotate(6deg); }
+.anno-2 { top: 44%; left: 5%; transform: rotate(-9deg); }
+.anno-3 { bottom: 28%; right: 6%; transform: rotate(-5deg); }
+.anno-4 { bottom: 11%; left: 8%; transform: rotate(4deg); }
+
+.f-emoji {
+  position: absolute;
+  font-size: 1.5rem;
+  opacity: 0.22;
+  filter: saturate(0.85);
+}
+
+.fe-1 { top: 10%; left: 10%; transform: rotate(-12deg); }
+.fe-2 { top: 20%; right: 14%; transform: rotate(10deg); }
+.fe-3 { top: 52%; left: 6%; transform: rotate(-8deg); }
+.fe-4 { top: 55%; right: 8%; transform: rotate(12deg); }
+.fe-5 { bottom: 16%; left: 14%; transform: rotate(-10deg); }
+.fe-6 { bottom: 14%; right: 12%; transform: rotate(8deg); }
+
+.welcome-shell {
+  position: relative;
+  z-index: 1;
   width: 100%;
-  max-width: 420px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  padding: 28px 24px;
+  max-width: 410px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.login-brand {
+.welcome-top {
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.login-logo {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
+.welcome-brand-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 800;
+  font-size: 0.85rem;
+  letter-spacing: 0.1em;
+  color: #18181b;
 }
 
-.login-brand h1 {
-  margin: 0;
-  font-size: 1.4rem;
-  letter-spacing: 0.12em;
+.welcome-mini-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
 }
 
 .schedule-pill {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  background: #f4f4f5;
+  border: 1px solid #e4e4e7;
   border-radius: 999px;
-  padding: 7px 14px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  text-align: center;
-  color: var(--amber);
+  padding: 5px 11px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #18181b;
 }
 
-.google-btn {
+.login-error {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 0.85rem;
+}
+
+.welcome-splash {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 6px 0 8px;
+}
+
+.welcome-copy h1 {
+  margin: 0 0 8px;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #18181b;
+}
+
+.welcome-copy p {
+  margin: 0 auto;
+  max-width: 310px;
+  font-size: 0.94rem;
+  line-height: 1.45;
+  color: #52525b;
+}
+
+.illustration-wrap {
+  width: 100%;
+  max-width: 280px;
+  margin: 4px auto;
+}
+
+.debate-hero-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.welcome-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.pill-btn {
+  width: 100%;
+  min-height: 50px;
+  border-radius: 999px;
+  font-size: 0.98rem;
+  font-weight: 700;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: #ffffff;
-  color: #111827;
+  cursor: pointer;
   text-decoration: none;
-  font-weight: 700;
-  font-size: 0.94rem;
-  border-radius: 10px;
+  transition: transform 0.1s ease, filter 0.15s ease;
+}
+
+.pill-btn:active {
+  transform: scale(0.985);
+}
+
+.pill-outline {
+  background: #ffffff;
+  color: #18181b;
+  border: 1.6px solid #18181b;
+}
+
+.pill-outline:hover {
+  background: #fafafa;
+}
+
+.pill-yellow {
+  background: #ffe033;
+  color: #18181b;
+  border: 1.6px solid #18181b;
+  box-shadow: 0 3px 0 #18181b;
+}
+
+.pill-yellow:hover {
+  filter: brightness(0.98);
+}
+
+.pill-google {
+  background: #f4f4f5;
+  color: #18181b;
+  border: 1px solid #d4d4d8;
   min-height: 46px;
-  padding: 10px 16px;
-  transition: filter 0.15s ease;
+  font-size: 0.92rem;
 }
 
-.google-btn:hover {
-  filter: brightness(0.95);
+.pill-google:hover {
+  background: #e4e4e7;
 }
 
-.divider {
+.welcome-or {
   display: flex;
   align-items: center;
-  gap: 12px;
-  color: var(--muted);
+  gap: 10px;
+  color: #71717a;
   font-size: 0.78rem;
+  margin: 2px 0;
 }
 
-.divider::before,
-.divider::after {
+.welcome-or::before,
+.welcome-or::after {
   content: "";
   flex: 1;
   height: 1px;
-  background: var(--border);
+  background: #e4e4e7;
 }
 
-.auth-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  background: var(--bg);
-  padding: 4px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
+.welcome-note {
+  margin: 2px 0 0;
+  text-align: center;
+  font-size: 0.76rem;
+  color: #71717a;
 }
 
-.auth-tab {
-  background: transparent;
-  border: none;
-  color: var(--muted);
-  border-radius: 8px;
-  min-height: 36px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.auth-tab.active {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.auth-form {
+/* STEP 2 FORM CARD (Light clean surface matching Welcome splash) */
+.auth-form-panel {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1.5px solid #e4e4e7;
+  border-radius: 22px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  box-shadow: 0 12px 32px rgba(24, 24, 27, 0.06);
+}
+
+.auth-panel-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.back-link {
+  background: none;
+  border: none;
+  color: #18181b;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  padding: 4px 2px;
+}
+
+.auth-tabs-light {
+  display: inline-flex;
+  background: #f4f4f5;
+  padding: 3px;
+  border-radius: 999px;
+}
+
+.auth-tab-light {
+  background: transparent;
+  border: none;
+  color: #71717a;
+  font-weight: 700;
+  font-size: 0.82rem;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.auth-tab-light.active {
+  background: #ffffff;
+  color: #18181b;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.auth-panel-title {
+  margin: 2px 0 0;
+  font-size: 1.3rem;
+  color: #18181b;
+}
+
+.auth-panel-sub {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #52525b;
+}
+
+.auth-form-light {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.field-light {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field-light label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #3f3f46;
+}
+
+.field-light input {
+  background: #ffffff;
+  color: #18181b;
+  border: 1.5px solid #d4d4d8;
+  border-radius: 12px;
+}
+
+.field-light input:focus {
+  border-color: #18181b;
 }
 
 .field {
@@ -244,13 +456,6 @@ button {
   font-size: 0.82rem;
   color: var(--muted);
   font-weight: 500;
-}
-
-.privacy-foot {
-  margin: 4px 0 0;
-  text-align: center;
-  font-size: 0.76rem;
-  color: var(--muted);
 }
 
 /* APP SHELL */
@@ -825,6 +1030,43 @@ body.density-compact .msg-card {
 }
 
 /* SETTINGS PAGE */
+.settings-mvp-stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  border-color: rgba(245, 165, 36, 0.45);
+  background: linear-gradient(120deg, rgba(245, 165, 36, 0.1), var(--surface));
+}
+
+.settings-mvp-stat h3 {
+  margin: 4px 0;
+  font-size: 1.02rem;
+}
+
+.mvp-counter-pill {
+  background: rgba(245, 165, 36, 0.16);
+  border: 1px solid var(--amber);
+  border-radius: 14px;
+  padding: 10px 16px;
+  text-align: center;
+  min-width: 78px;
+}
+
+.mvp-counter-pill strong {
+  display: block;
+  font-size: 1.5rem;
+  line-height: 1.1;
+  color: var(--amber);
+}
+
+.mvp-counter-pill span {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
 .settings-wrap {
   max-width: 640px;
   width: 100%;

@@ -9,30 +9,12 @@ import {
   hashPassword,
   maskEmail,
   normalizeAndValidateEmail,
+  verifyDeliverableEmail,
   verifyPassword,
 } from "./crypto-auth.mjs";
 
 export const WINDOW_START_HOUR = 17; // 5:00 PM
 export const WINDOW_END_HOUR = 19;   // 7:00 PM
-
-// OAuth provider configurations (simplified - using email as primary key)
-export const OAUTH_PROVIDERS = {
-  github: {
-    name: "GitHub",
-    color: "#24292e",
-    icon: "github",
-  },
-  google: {
-    name: "Google",
-    color: "#4285F4",
-    icon: "google",
-  },
-  facebook: {
-    name: "Facebook",
-    color: "#1877F2",
-    icon: "facebook",
-  },
-};
 
 const ADJECTIVES = [
   "Neon", "Shadow", "Spicy", "Rogue", "Volt", "Blaze", "Echo", "Swift",
@@ -249,11 +231,13 @@ export class VerdictGameEngine {
     allowPreview = true,
     encryptionSecret = process.env.APP_ENCRYPTION_KEY || "verdict-dev-only-key-32-chars-min",
     timeZone = process.env.ARENA_TIMEZONE || null,
+    resolveMxFn = null,
   } = {}) {
     this.storagePath = storagePath;
     this.nowFn = nowFn;
     this.allowPreview = allowPreview;
     this.timeZone = timeZone || null;
+    this.resolveMxFn = resolveMxFn;
     this.aesKey = deriveAesKey(encryptionSecret);
     this.previewMode = null;
     this.store = this.#loadStore();
@@ -373,8 +357,14 @@ export class VerdictGameEngine {
 
   #archiveSession(session, closedAt) {
     if (!session || session.messages.length === 0) return;
-    const mvp = this.computeMvpForMessages(session.messages);
+    const mvp = this.#computeMvpInternal(session.messages);
     if (!mvp) return;
+
+    if (!session.mvpAwarded && mvp.authorId && this.store.users[mvp.authorId]) {
+      const winnerUser = this.store.users[mvp.authorId];
+      winnerUser.mvpCount = (winnerUser.mvpCount || 0) + 1;
+      session.mvpAwarded = true;
+    }
 
     const existingIdx = this.store.hallOfFame.findIndex(
       (entry) => entry.dateKey === session.dateKey && entry.topicTitle === session.topicTitle
@@ -402,10 +392,13 @@ export class VerdictGameEngine {
 
   /**
    * Email-only registration (no phone number required).
-   * Encrypts email at rest via AES-256-GCM + blind HMAC index + scrypt password hash.
+   * Verifies real domain & DNS MX records before encrypting email at rest.
    */
-  registerWithEmail({ email, password, nickname = null }) {
-    const normalizedEmail = normalizeAndValidateEmail(email);
+  async registerWithEmail({ email, password, nickname = null }) {
+    const normalizedEmail = await verifyDeliverableEmail(
+      email,
+      this.resolveMxFn ? { resolveMxFn: this.resolveMxFn } : {}
+    );
     const emailHash = computeEmailBlindIndex(normalizedEmail, this.aesKey);
 
     if (this.store.emailIndex[emailHash]) {
@@ -427,10 +420,12 @@ export class VerdictGameEngine {
       passwordHash,
       nickname: finalNick,
       avatarColor,
-      avatarIndex: AVATAR_COLORS.indexOf(avatarColor),
-      emailVisibility: "hidden",
-      oauthProviders: [],
-      settings: { notifications: true, theme: "system" },
+      mvpCount: 0,
+      settings: {
+        density: "comfortable",
+        soundEnabled: false,
+        showMvpCountInChat: true,
+      },
       createdAt: this.nowFn().toISOString(),
     };
     this.store.emailIndex[emailHash] = id;
@@ -492,7 +487,12 @@ export class VerdictGameEngine {
       authProvider: "google",
       nickname: generateAnonymousNickname(),
       avatarColor,
-      settings: { density: "comfortable", soundEnabled: false },
+      mvpCount: 0,
+      settings: {
+        density: "comfortable",
+        soundEnabled: false,
+        showMvpCountInChat: true,
+      },
       createdAt: this.nowFn().toISOString(),
     };
     this.store.emailIndex[emailHash] = id;
@@ -523,9 +523,11 @@ export class VerdictGameEngine {
       authProvider: user.googleLinked ? "google" : "email",
       googleLinked: Boolean(user.googleLinked),
       hasPassword: Boolean(user.passwordHash),
+      mvpCount: user.mvpCount || 0,
       settings: {
         density: user.settings?.density === "compact" ? "compact" : "comfortable",
         soundEnabled: Boolean(user.settings?.soundEnabled),
+        showMvpCountInChat: user.settings?.showMvpCountInChat !== false,
       },
       timeZone: this.timeZone || "local",
       createdAt: user.createdAt,
@@ -559,6 +561,7 @@ export class VerdictGameEngine {
       user.settings = {
         density: updates.settings.density === "compact" ? "compact" : "comfortable",
         soundEnabled: Boolean(updates.settings.soundEnabled),
+        showMvpCountInChat: updates.settings.showMvpCountInChat !== false,
       };
     }
 
@@ -616,9 +619,11 @@ export class VerdictGameEngine {
       avatarColor: user.avatarColor,
       maskedEmail,
       authProvider: user.googleLinked ? "google" : "email",
+      mvpCount: user.mvpCount || 0,
       settings: {
         density: user.settings?.density === "compact" ? "compact" : "comfortable",
         soundEnabled: Boolean(user.settings?.soundEnabled),
+        showMvpCountInChat: user.settings?.showMvpCountInChat !== false,
       },
     };
   }
@@ -804,7 +809,7 @@ export class VerdictGameEngine {
     };
   }
 
-  computeMvpForMessages(messages) {
+  #computeMvpInternal(messages) {
     if (!messages || messages.length === 0) return null;
 
     const totalByUser = new Map();
@@ -822,6 +827,7 @@ export class VerdictGameEngine {
 
     const winner = sorted[0];
     return {
+      authorId: winner.authorId,
       nickname: winner.nickname,
       avatarColor: winner.avatarColor,
       statement: this.#readMessageText(winner),
@@ -830,6 +836,13 @@ export class VerdictGameEngine {
       totalAuthorThumbsUp: totalByUser.get(winner.authorId) || 0,
       createdAt: winner.createdAt,
     };
+  }
+
+  computeMvpForMessages(messages) {
+    const internal = this.#computeMvpInternal(messages);
+    if (!internal) return null;
+    const { authorId: _omit, ...publicMvp } = internal;
+    return publicMvp;
   }
 
   getPublicLeaderboard(messages) {
@@ -879,6 +892,7 @@ export class VerdictGameEngine {
           avatarColor: viewerInfo.avatarColor,
           maskedEmail: viewerInfo.maskedEmail,
           authProvider: viewerInfo.authProvider,
+          mvpCount: viewerInfo.mvpCount,
           settings: viewerInfo.settings,
           avatarColors: AVATAR_COLORS,
         }
@@ -902,16 +916,22 @@ export class VerdictGameEngine {
 
     const session = this.store.activeSession;
     const messages = session
-      ? session.messages.map((m) => ({
-          id: m.id,
-          nickname: m.nickname,
-          avatarColor: m.avatarColor,
-          text: this.#readMessageText(m),
-          thumbsUp: m.upvoterIds.length,
-          hasUpvoted: viewerUserId ? m.upvoterIds.includes(viewerUserId) : false,
-          isMine: viewerUserId ? m.authorId === viewerUserId : false,
-          createdAt: m.createdAt,
-        }))
+      ? session.messages.map((m) => {
+          const author = this.store.users[m.authorId];
+          const showMvp = author && author.settings?.showMvpCountInChat !== false;
+          const mvpTotal = author?.mvpCount || 0;
+          return {
+            id: m.id,
+            nickname: m.nickname,
+            avatarColor: m.avatarColor,
+            authorMvpCount: showMvp && mvpTotal > 0 ? mvpTotal : null,
+            text: this.#readMessageText(m),
+            thumbsUp: m.upvoterIds.length,
+            hasUpvoted: viewerUserId ? m.upvoterIds.includes(viewerUserId) : false,
+            isMine: viewerUserId ? m.authorId === viewerUserId : false,
+            createdAt: m.createdAt,
+          };
+        })
       : [];
 
     const liveMvp = session ? this.computeMvpForMessages(session.messages) : null;

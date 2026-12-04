@@ -1,6 +1,49 @@
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const EMAIL_REGEX = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+
+const DISPOSABLE_OR_FAKE_DOMAINS = new Set([
+  "example.com",
+  "example.org",
+  "example.net",
+  "test.com",
+  "fake.com",
+  "invalid.com",
+  "noemail.com",
+  "asdf.com",
+  "localhost",
+  "mailinator.com",
+  "yopmail.com",
+  "yopmail.fr",
+  "yopmail.net",
+  "guerrillamail.com",
+  "guerrillamail.info",
+  "guerrillamail.net",
+  "guerrillamail.org",
+  "sharklasers.com",
+  "tempmail.com",
+  "temp-mail.org",
+  "temp-mail.io",
+  "10minutemail.com",
+  "10minutemail.net",
+  "throwawaymail.com",
+  "fakeinbox.com",
+  "trashmail.com",
+  "getnada.com",
+  "dispostable.com",
+  "maildrop.cc",
+  "mintemail.com",
+  "mohmal.com",
+  "emailondeck.com",
+  "burnermail.io",
+  "mailnesia.com",
+  "spamgourmet.com",
+  "mytemp.email",
+  "tempr.email",
+  "dropmail.me",
+  "inboxbear.com",
+]);
 
 export function deriveAesKey(secret) {
   if (!secret || typeof secret !== "string" || secret.length < 16) {
@@ -20,6 +63,69 @@ export function normalizeAndValidateEmail(rawEmail) {
       { status: 400 }
     );
   }
+
+  const [local, domain] = email.split("@");
+  if (
+    !local ||
+    !domain ||
+    local.length > 64 ||
+    local.startsWith(".") ||
+    local.endsWith(".") ||
+    local.includes("..") ||
+    domain.includes("..")
+  ) {
+    throw Object.assign(new Error("Please enter a valid email address."), { status: 400 });
+  }
+
+  const domainParts = domain.split(".");
+  const tld = domainParts[domainParts.length - 1];
+  if (!tld || tld.length < 2 || /^\d+$/.test(tld)) {
+    throw Object.assign(new Error("Please use a real email domain."), { status: 400 });
+  }
+
+  if (DISPOSABLE_OR_FAKE_DOMAINS.has(domain)) {
+    throw Object.assign(
+      new Error("Fake or disposable temporary emails are not allowed. Use a real email address."),
+      { status: 400 }
+    );
+  }
+
+  return email;
+}
+
+/**
+ * Verifies that the email passes syntax/disposable checks AND its domain has valid DNS MX records.
+ */
+export async function verifyDeliverableEmail(rawEmail, { resolveMxFn = dns.resolveMx } = {}) {
+  const email = normalizeAndValidateEmail(rawEmail);
+  const domain = email.split("@")[1];
+
+  let mxRecords;
+  try {
+    mxRecords = await Promise.race([
+      resolveMxFn(domain),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("DNS_TIMEOUT")), 4000)
+      ),
+    ]);
+  } catch {
+    throw Object.assign(
+      new Error("This email domain cannot receive emails. Please use a real email address."),
+      { status: 400 }
+    );
+  }
+
+  const hasValidExchange =
+    Array.isArray(mxRecords) &&
+    mxRecords.some((r) => r && typeof r.exchange === "string" && r.exchange.trim() !== "" && r.exchange.trim() !== ".");
+
+  if (!hasValidExchange) {
+    throw Object.assign(
+      new Error("This email domain has no active mail server. Please use a real email address."),
+      { status: 400 }
+    );
+  }
+
   return email;
 }
 

@@ -175,6 +175,7 @@ export function createAppServer({
   googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || "",
   publicBaseUrl = process.env.PUBLIC_BASE_URL || "",
   fetchImpl = globalThis.fetch,
+  resolveMxFn = null,
 } = {}) {
   if (process.env.NODE_ENV === "production") {
     if (!process.env.APP_ENCRYPTION_KEY || !process.env.APP_SESSION_SECRET) {
@@ -188,6 +189,7 @@ export function createAppServer({
     allowPreview,
     encryptionSecret,
     timeZone,
+    resolveMxFn,
   });
   const sseClients = new Set(); // { res, userId }
   const checkAuthLimit = createAuthRateLimiter();
@@ -438,7 +440,7 @@ export function createAppServer({
           sendJson(res, 400, { error: "Phone numbers are not accepted. Use email ID only." });
           return;
         }
-        const viewer = engine.registerWithEmail({
+        const viewer = await engine.registerWithEmail({
           email: body.email,
           password: body.password,
           nickname: body.nickname ?? null,
