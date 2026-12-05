@@ -9,15 +9,23 @@
     <meta name="theme-color" content="#090c12" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>Verdict</title>
+    <title>Verdict — 5–7 PM Anonymous Debate</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <!-- INITIAL BOOT / COLD-START LOADER (prevents blank flash) -->
+    <div id="boot-loader" class="boot-loader" role="status" aria-live="polite">
+      <div class="boot-card">
+        <img src="/icon.svg" alt="" class="boot-logo" />
+        <p id="boot-status-text" class="boot-text">Entering Verdict…</p>
+        <button id="boot-retry-btn" type="button" class="ghost-btn hidden">Retry connection</button>
+      </div>
+    </div>
+
     <!-- WELCOME & LOGIN EXPERIENCE (Debate-themed with watermarks, annotations & emojis) -->
     <div id="login-page" class="login-page hidden">
-      <!-- Subtle debate watermarks, annotations & floating emojis -->
       <div class="bg-decor" aria-hidden="true">
         <span class="wm wm-1">VERDICT</span>
         <span class="wm wm-2">5–7 PM</span>
@@ -41,31 +49,31 @@
         <div class="welcome-top">
           <div class="welcome-brand-chip">
             <img src="/icon.svg" alt="Verdict" class="welcome-mini-logo" />
-            <span>VERDICT</span>
+            <span class="brand-wordmark">Verdict</span>
           </div>
-          <div id="auth-schedule-pill" class="schedule-pill">Loading schedule...</div>
+          <div id="auth-schedule-pill" class="schedule-pill mono tabular-nums" aria-live="off">
+            Loading schedule…
+          </div>
         </div>
 
-        <div id="auth-error-banner" class="login-error hidden"></div>
+        <div id="auth-error-banner" class="login-error hidden" role="alert"></div>
 
-        <!-- STEP 1: WELCOME SPLASH (Matches clean minimal layout with custom debate illustration) -->
-        <div id="welcome-splash" class="welcome-splash">
+        <!-- STEP 1: WELCOME SPLASH -->
+        <section id="welcome-splash" class="welcome-splash" aria-label="Welcome">
           <div class="welcome-copy">
             <h1>Welcome</h1>
             <p>
-              Open 2-hour anonymous debate from 5–7 PM. Vote controversial topics &amp; win MVP with 👍
+              Open 2-hour anonymous debate every day from <strong>5–7 PM</strong>. Vote spicy topics &amp; win MVP with 👍.
             </p>
           </div>
 
           <div class="illustration-wrap">
-            <svg viewBox="0 0 320 270" class="debate-hero-svg" role="img" aria-label="Debate illustration">
-              <!-- Warm yellow backdrop blob -->
+            <svg viewBox="0 0 320 270" class="debate-hero-svg" role="img" aria-label="Debate phone illustration">
               <path
                 d="M74 52 C128 16, 226 24, 256 84 C284 142, 246 232, 168 238 C92 244, 34 196, 40 132 C44 92, 54 66, 74 52 Z"
                 fill="#FFE55C"
                 opacity="0.72"
               />
-              <!-- Mint accents & geometric flourishes -->
               <path
                 d="M36 162 Q68 134 102 152 Q72 178 36 162 Z"
                 fill="#5EEAD4"
@@ -96,7 +104,6 @@
                 stroke-width="1.3"
               />
               <circle cx="264" cy="126" r="8" fill="#5EEAD4" stroke="#18181b" stroke-width="1.4" />
-              <!-- Dot matrix accents -->
               <g fill="#18181b" opacity="0.65">
                 <circle cx="48" cy="108" r="1.8" /><circle cx="57" cy="108" r="1.8" /><circle cx="66" cy="108" r="1.8" /><circle cx="75" cy="108" r="1.8" />
                 <circle cx="48" cy="117" r="1.8" /><circle cx="57" cy="117" r="1.8" /><circle cx="66" cy="117" r="1.8" /><circle cx="75" cy="117" r="1.8" />
@@ -105,7 +112,6 @@
                 <circle cx="242" cy="194" r="1.8" /><circle cx="251" cy="194" r="1.8" /><circle cx="260" cy="194" r="1.8" />
               </g>
 
-              <!-- Crisp phone frame in hand -->
               <rect
                 x="110"
                 y="34"
@@ -117,13 +123,11 @@
                 stroke="#18181b"
                 stroke-width="2.6"
               />
-              <!-- Debate screen UI inside phone -->
               <g transform="rotate(-8 161 118)">
                 <rect x="122" y="54" width="78" height="22" rx="8" fill="#18181b" />
                 <text x="161" y="69" text-anchor="middle" font-size="10" font-weight="700" fill="#FFE55C" font-family="sans-serif">
                   5–7 PM LIVE
                 </text>
-                <!-- Two debate speech bubbles -->
                 <rect x="122" y="86" width="58" height="22" rx="8" fill="#F4F4F5" stroke="#18181b" stroke-width="1.5" />
                 <circle cx="132" cy="97" r="3" fill="#18181b" />
                 <line x1="140" y1="97" x2="170" y2="97" stroke="#18181b" stroke-width="2" stroke-linecap="round" />
@@ -131,14 +135,12 @@
                 <rect x="142" y="116" width="58" height="22" rx="8" fill="#FFE55C" stroke="#18181b" stroke-width="1.5" />
                 <line x1="150" y1="127" x2="188" y2="127" stroke="#18181b" stroke-width="2" stroke-linecap="round" />
 
-                <!-- Thumbs up + MVP badge -->
                 <rect x="132" y="148" width="58" height="20" rx="10" fill="#5EEAD4" stroke="#18181b" stroke-width="1.5" />
                 <text x="161" y="162" text-anchor="middle" font-size="10" font-weight="700" fill="#18181b" font-family="sans-serif">
                   👍 MVP
                 </text>
               </g>
 
-              <!-- Minimalist hand holding the phone -->
               <path
                 d="M114 148 C108 168, 114 202, 134 224 L132 256 L204 256 L206 208 C222 192, 224 166, 210 156 C202 150, 192 154, 188 162 L152 172 C142 154, 128 134, 114 148 Z"
                 fill="#F8FAFC"
@@ -146,7 +148,6 @@
                 stroke-width="2.4"
                 stroke-linejoin="round"
               />
-              <!-- Finger grips on right edge -->
               <ellipse cx="212" cy="96" rx="8" ry="11" fill="#F8FAFC" stroke="#18181b" stroke-width="2.2" />
               <ellipse cx="216" cy="120" rx="8" ry="10" fill="#F8FAFC" stroke="#18181b" stroke-width="2.2" />
             </svg>
@@ -171,53 +172,87 @@
               Google Sign-In requires <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> on the server.
             </p>
           </div>
-        </div>
+        </section>
 
         <!-- STEP 2: EMAIL LOGIN / SIGNUP FORM -->
-        <div id="auth-form-panel" class="auth-form-panel hidden">
+        <section id="auth-form-panel" class="auth-form-panel hidden" aria-label="Account authentication">
           <div class="auth-panel-top">
             <button id="back-to-welcome-btn" type="button" class="back-link">← Back</button>
-            <div class="auth-tabs-light" role="tablist">
-              <button id="login-tab-signin" type="button" class="auth-tab-light active">Login</button>
-              <button id="login-tab-register" type="button" class="auth-tab-light">Sign up</button>
+            <div class="auth-tabs-light" role="tablist" aria-label="Authentication mode">
+              <button
+                id="login-tab-signin"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                class="auth-tab-light active"
+              >
+                Login
+              </button>
+              <button
+                id="login-tab-register"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="auth-tab-light"
+              >
+                Sign up
+              </button>
             </div>
           </div>
 
-          <h2 id="auth-panel-title" class="auth-panel-title">Login to Verdict</h2>
-          <p class="auth-panel-sub">Real email required (fake &amp; temporary domains blocked). Zero phone numbers.</p>
+          <div class="auth-panel-head">
+            <h2 id="auth-panel-title" class="auth-panel-title">Login to Verdict</h2>
+            <p class="auth-panel-sub">Real email only (disposable domains blocked). No phone number needed.</p>
+          </div>
 
-          <form id="login-form" class="auth-form-light">
+          <form id="login-form" class="auth-form-light" novalidate>
             <div class="field-light">
-              <label for="login-email">Email ID</label>
+              <label for="login-email">Email address</label>
               <input
                 id="login-email"
+                name="email"
                 type="email"
                 autocomplete="email"
-                placeholder="name@gmail.com"
+                inputmode="email"
+                aria-describedby="auth-error-banner"
+                placeholder="you@gmail.com"
                 required
               />
             </div>
 
             <div class="field-light">
               <label for="login-password">Password</label>
-              <input
-                id="login-password"
-                type="password"
-                autocomplete="current-password"
-                minlength="8"
-                maxlength="128"
-                placeholder="Minimum 8 characters"
-                required
-              />
+              <div class="password-wrap">
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  autocomplete="current-password"
+                  aria-describedby="auth-error-banner"
+                  minlength="8"
+                  maxlength="128"
+                  placeholder="At least 8 characters"
+                  required
+                />
+                <button
+                  type="button"
+                  id="toggle-password-btn"
+                  class="pw-toggle-btn"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  Show
+                </button>
+              </div>
             </div>
 
             <div id="login-nick-group" class="field-light hidden">
-              <label for="login-nickname">Anonymous Nickname (optional)</label>
+              <label for="login-nickname">Anonymous Nickname <span class="opt-label">(optional)</span></label>
               <input
                 id="login-nickname"
                 type="text"
                 maxlength="20"
-                placeholder="Auto-generated if blank"
+                placeholder="Auto-generated if left blank"
               />
             </div>
 
@@ -241,62 +276,67 @@
           <p class="welcome-note">
             AES-256-GCM encrypted at rest • Only your nickname is ever public
           </p>
-        </div>
+        </section>
       </div>
     </div>
 
     <!-- AUTHENTICATED MULTI-VIEW APP SHELL -->
     <div id="app-shell" class="app-shell hidden">
+      <a href="#main-content" class="skip-link">Skip to content</a>
+
       <header class="topbar">
         <div class="topbar-left">
           <div class="brand">
             <img src="/icon.svg" alt="Verdict" class="brand-logo" />
-            <span class="brand-name">VERDICT</span>
+            <span class="brand-name brand-wordmark">Verdict</span>
           </div>
 
-          <div id="header-clock-pill" class="header-clock-pill">
+          <div id="header-clock-pill" class="header-clock-pill" aria-live="off">
             <span id="phase-dot" class="status-dot"></span>
             <span id="phase-label">--</span>
             <span class="sep">•</span>
-            <span id="countdown-clock" class="mono">--:--:--</span>
+            <span id="countdown-clock" class="mono tabular-nums">--:--:--</span>
           </div>
         </div>
 
         <nav class="desktop-nav" aria-label="Primary pages">
-          <button type="button" class="dnav-btn active" data-page="arena" id="dnav-arena">Arena</button>
+          <button type="button" class="dnav-btn active" data-page="arena" id="dnav-arena" aria-current="page">Arena</button>
           <button type="button" class="dnav-btn" data-page="mvp" id="dnav-mvp">MVP</button>
           <button type="button" class="dnav-btn" data-page="settings" id="dnav-settings">Settings</button>
         </nav>
 
         <div class="topbar-right">
           <div id="preview-controls" class="preview-controls hidden" title="Dev clock preview">
-            <button class="chip-btn" data-preview="live-clock">Live</button>
-            <button class="chip-btn" data-preview="voting">Voting</button>
-            <button class="chip-btn" data-preview="live">5–7 PM</button>
-            <button class="chip-btn" data-preview="post-mvp">MVP</button>
+            <button type="button" class="chip-btn" data-preview="live-clock">Live</button>
+            <button type="button" class="chip-btn" data-preview="voting">Voting</button>
+            <button type="button" class="chip-btn" data-preview="live">5–7 PM</button>
+            <button type="button" class="chip-btn" data-preview="post-mvp">MVP</button>
           </div>
 
-          <button type="button" id="header-user-btn" class="user-chip" title="Open Settings">
+          <button type="button" id="header-user-btn" class="user-chip" aria-label="Open account settings">
             <span id="my-avatar" class="avatar-dot">?</span>
-            <span id="my-nickname">...</span>
+            <span id="my-nickname">…</span>
           </button>
         </div>
       </header>
 
-      <div id="toast" class="toast hidden"></div>
+      <div id="toast" class="toast hidden" role="status" aria-live="polite">
+        <span id="toast-message"></span>
+        <button type="button" id="toast-close-btn" class="toast-close" aria-label="Dismiss notification">×</button>
+      </div>
 
-      <main class="page-container">
+      <main id="main-content" class="page-container" tabindex="-1">
         <!-- PAGE 1: ARENA (Strict phase separation) -->
-        <section id="page-arena" class="page active">
+        <section id="page-arena" class="page active" aria-label="Arena">
           <!-- 5:00 PM - 7:00 PM: ONLY TOPIC & CHATTING PAGE -->
           <div id="live-chat-view" class="chat-layout hidden">
             <div class="topic-bar">
               <div class="topic-bar-meta">
                 <span class="badge badge-live">LIVE 5–7 PM</span>
                 <span id="active-topic-category" class="badge"></span>
-                <span id="chat-msg-count" class="muted tiny">0 statements</span>
+                <span id="chat-msg-count" class="muted tiny tabular-nums">0 statements</span>
               </div>
-              <h2 id="active-topic-title" class="topic-title"></h2>
+              <h1 id="active-topic-title" class="topic-title"></h1>
               <p id="active-topic-desc" class="muted"></p>
             </div>
 
@@ -309,58 +349,69 @@
             </div>
 
             <div class="chat-feed-wrap">
-              <div id="chat-feed" class="chat-feed"></div>
+              <div id="chat-feed" class="chat-feed" role="log" aria-live="polite" aria-label="Live debate messages"></div>
               <button type="button" id="new-msgs-pill" class="new-msgs-pill hidden">↓ New messages</button>
             </div>
 
             <form id="chat-form" class="chat-composer">
-              <input
-                id="chat-input"
-                type="text"
-                maxlength="500"
-                placeholder="Share your verdict anonymously..."
-                autocomplete="off"
-                required
-              />
-              <button type="submit" class="primary-btn">Send</button>
+              <div class="composer-input-wrap">
+                <input
+                  id="chat-input"
+                  type="text"
+                  maxlength="500"
+                  aria-label="Write your anonymous statement"
+                  placeholder="Share your verdict anonymously..."
+                  autocomplete="off"
+                  required
+                />
+                <span id="chat-char-count" class="char-count hidden tabular-nums">0/500</span>
+              </div>
+              <button id="chat-send-btn" type="submit" class="primary-btn">Send</button>
             </form>
           </div>
 
           <!-- REMAINING 22 HOURS: ONLY VOTE OR SUGGEST TOPIC FOR NEXT 5-7 PM -->
           <div id="voting-view" class="voting-layout hidden">
             <div class="voting-hero">
-              <div>
-                <span class="badge badge-amber">NEXT 5:00 PM – 7:00 PM TOPIC</span>
-                <h2>Vote or Suggest a Topic</h2>
+              <div class="voting-hero-copy">
+                <div class="voting-badges">
+                  <span class="badge badge-amber">NEXT 5:00 PM – 7:00 PM TOPIC</span>
+                  <span id="total-votes-pill" class="badge tabular-nums">0 votes</span>
+                </div>
+                <h1>Vote or Suggest a Topic</h1>
                 <p class="muted">
-                  Chat is closed until 5:00 PM. The highest-voted controversial topic unlocks when the 2-hour window opens.
+                  Chat opens at 5:00 PM sharp. Pick the #1 topic you want everyone debating tonight — tap again to change or undo your vote.
                 </p>
+                <div class="voting-hero-actions">
+                  <button type="button" id="jump-suggest-btn" class="mini-nav-btn">+ Suggest a Topic</button>
+                  <button type="button" id="share-vote-btn" class="mini-nav-btn accent">Share Poll</button>
+                </div>
               </div>
               <div class="voting-timer-box">
-                <span class="muted tiny">OPENS IN</span>
-                <strong id="voting-countdown" class="mono timer-lg">--:--:--</strong>
-                <div class="voting-meta-row">
-                  <span id="total-votes-pill" class="muted tiny">0 total votes</span>
-                  <button type="button" id="share-vote-btn" class="mini-nav-btn accent">Share</button>
-                </div>
+                <span class="muted tiny">ARENA OPENS IN</span>
+                <strong id="voting-countdown" class="mono timer-lg tabular-nums">--:--:--</strong>
               </div>
             </div>
 
-            <div id="topics-list" class="topics-list"></div>
+            <div id="topics-list" class="topics-list" role="list" aria-label="Topics to vote on"></div>
 
-            <div class="suggest-card">
-              <h3>Suggest a Topic for Next 5–7 PM</h3>
+            <div id="suggest-card" class="suggest-card">
+              <div class="suggest-head">
+                <h2>Suggest a Topic for Next 5–7 PM</h2>
+                <span class="muted tiny">Automatically receives your 1st vote</span>
+              </div>
               <form id="propose-form" class="suggest-form">
                 <input
                   id="propose-title"
                   type="text"
                   maxlength="140"
                   minlength="6"
+                  aria-label="Topic prompt"
                   placeholder="Topic prompt (e.g. City Life vs Village Life: Who is happier?)"
                   required
                 />
                 <div class="suggest-row">
-                  <select id="propose-category">
+                  <select id="propose-category" aria-label="Topic category">
                     <option value="Gender & Society">Gender &amp; Society</option>
                     <option value="Culture & Lifestyle">Culture &amp; Lifestyle</option>
                     <option value="Politics">Politics</option>
@@ -373,9 +424,10 @@
                     id="propose-desc"
                     type="text"
                     maxlength="200"
+                    aria-label="Short angle or context"
                     placeholder="Short angle (optional)"
                   />
-                  <button type="submit" class="primary-btn">Suggest &amp; Vote</button>
+                  <button id="propose-submit-btn" type="submit" class="primary-btn">Suggest &amp; Vote</button>
                 </div>
               </form>
             </div>
@@ -383,11 +435,11 @@
         </section>
 
         <!-- PAGE 2: MVP & STANDINGS -->
-        <section id="page-mvp" class="page hidden">
+        <section id="page-mvp" class="page hidden" aria-label="MVP and Standings">
           <div class="mvp-grid">
             <div class="card mvp-hero-card">
               <div class="card-head">
-                <h3>👑 MVP of the Day</h3>
+                <h2>👑 MVP of the Day</h2>
                 <span id="mvp-status-pill" class="badge badge-amber">STANDINGS</span>
               </div>
               <div id="mvp-content"></div>
@@ -410,19 +462,18 @@
         </section>
 
         <!-- PAGE 3: SETTINGS SECTION -->
-        <section id="page-settings" class="page hidden">
+        <section id="page-settings" class="page hidden" aria-label="Settings">
           <div class="settings-wrap">
-            <h2>Settings</h2>
+            <h1 class="page-heading">Settings</h1>
 
-            <!-- User's Individual MVP Counter Card -->
             <div class="card settings-mvp-stat">
               <div>
                 <span class="muted tiny">YOUR PROFILE ACHIEVEMENT</span>
-                <h3>👑 MVP of the Day Wins</h3>
-                <p class="muted tiny">Earned each time your statement gets the most 👍 in a 5–7 PM debate</p>
+                <h2>👑 MVP of the Day Wins</h2>
+                <p class="muted tiny">Earned each time your statement finishes with the most 👍 in a 5–7 PM debate</p>
               </div>
               <div class="mvp-counter-pill">
-                <strong id="settings-mvp-count">0</strong>
+                <strong id="settings-mvp-count" class="tabular-nums">0</strong>
                 <span>MVPs</span>
               </div>
             </div>
@@ -433,7 +484,7 @@
 
               <div class="settings-avatar-row">
                 <span id="settings-avatar" class="avatar-dot lg">?</span>
-                <div id="color-swatches" class="color-swatches"></div>
+                <div id="color-swatches" class="color-swatches" role="radiogroup" aria-label="Avatar color"></div>
               </div>
 
               <div class="field">
@@ -448,6 +499,7 @@
                   />
                   <button type="button" id="settings-reroll-btn" class="ghost-btn">🎲 Reroll</button>
                 </div>
+                <span class="muted tiny">Reroll updates your nickname right away; click Save Settings after typing a custom one.</span>
               </div>
             </div>
 
@@ -456,7 +508,7 @@
               <label class="switch-row">
                 <div>
                   <strong>Show MVP count in chat</strong>
-                  <span class="muted tiny">Display your total MVP wins badge to everyone during live chat</span>
+                  <span class="muted tiny">Display your total MVP wins badge next to your nickname during live chat</span>
                 </div>
                 <input type="checkbox" id="settings-show-mvp" checked />
               </label>
@@ -472,7 +524,7 @@
               <label class="switch-row">
                 <div>
                   <strong>New message chime</strong>
-                  <span class="muted tiny">Subtle audio cue during live 5–7 PM debate</span>
+                  <span class="muted tiny">Subtle audio cue when others reply during live 5–7 PM debate</span>
                 </div>
                 <input type="checkbox" id="settings-sound" />
               </label>
@@ -518,18 +570,32 @@
         </section>
       </main>
 
+      <!-- NATIVE ACCESSIBLE DELETE CONFIRMATION DIALOG -->
+      <dialog id="delete-modal" class="modal-dialog" aria-labelledby="delete-modal-title">
+        <div class="modal-card">
+          <h3 id="delete-modal-title">Delete Verdict account?</h3>
+          <p class="muted">
+            This permanently erases your encrypted email record, anonymous nickname, MVP count, votes, and statements. This action cannot be undone.
+          </p>
+          <div class="modal-actions">
+            <button type="button" id="delete-cancel-btn" class="ghost-btn">Cancel</button>
+            <button type="button" id="delete-confirm-btn" class="danger-btn">Delete account</button>
+          </div>
+        </div>
+      </dialog>
+
       <!-- MOBILE-FIRST BOTTOM NAVIGATION -->
       <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
-        <button type="button" class="mnav-btn active" data-page="arena" id="mnav-arena">
-          <span class="mnav-icon">💬</span>
+        <button type="button" class="mnav-btn active" data-page="arena" id="mnav-arena" aria-current="page">
+          <span class="mnav-icon" aria-hidden="true">💬</span>
           <span id="mnav-arena-label">Arena</span>
         </button>
         <button type="button" class="mnav-btn" data-page="mvp">
-          <span class="mnav-icon">👑</span>
+          <span class="mnav-icon" aria-hidden="true">👑</span>
           <span>MVP</span>
         </button>
         <button type="button" class="mnav-btn" data-page="settings">
-          <span class="mnav-icon">⚙️</span>
+          <span class="mnav-icon" aria-hidden="true">⚙️</span>
           <span>Settings</span>
         </button>
       </nav>

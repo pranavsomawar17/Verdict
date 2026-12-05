@@ -1,5 +1,6 @@
 let latestState = null;
 let countdownTimer = null;
+let toastTimer = null;
 let eventSource = null;
 let authMode = "login"; // "login" | "register"
 let activePage = "arena"; // "arena" | "mvp" | "settings"
@@ -7,8 +8,13 @@ let selectedColor = null;
 let lastMessageCount = 0;
 let chatInitialized = false;
 let forceScrollToBottom = false;
+let lastSessionTopicKey = null;
 
 const el = {
+  bootLoader: document.getElementById("boot-loader"),
+  bootStatusText: document.getElementById("boot-status-text"),
+  bootRetryBtn: document.getElementById("boot-retry-btn"),
+
   loginPage: document.getElementById("login-page"),
   appShell: document.getElementById("app-shell"),
   authSchedulePill: document.getElementById("auth-schedule-pill"),
@@ -26,6 +32,7 @@ const el = {
   loginForm: document.getElementById("login-form"),
   loginEmail: document.getElementById("login-email"),
   loginPassword: document.getElementById("login-password"),
+  togglePasswordBtn: document.getElementById("toggle-password-btn"),
   loginNickGroup: document.getElementById("login-nick-group"),
   loginNickname: document.getElementById("login-nickname"),
   loginSubmitBtn: document.getElementById("login-submit-btn"),
@@ -38,7 +45,10 @@ const el = {
   headerUserBtn: document.getElementById("header-user-btn"),
   myAvatar: document.getElementById("my-avatar"),
   myNickname: document.getElementById("my-nickname"),
+  mainContent: document.getElementById("main-content"),
   toast: document.getElementById("toast"),
+  toastMessage: document.getElementById("toast-message"),
+  toastCloseBtn: document.getElementById("toast-close-btn"),
 
   pageArena: document.getElementById("page-arena"),
   pageMvp: document.getElementById("page-mvp"),
@@ -58,14 +68,19 @@ const el = {
   chatFeed: document.getElementById("chat-feed"),
   chatForm: document.getElementById("chat-form"),
   chatInput: document.getElementById("chat-input"),
-  totalVotesPill: document.getElementById("total-votes-pill"),
-  shareVoteBtn: document.getElementById("share-vote-btn"),
+  chatCharCount: document.getElementById("chat-char-count"),
+  chatSendBtn: document.getElementById("chat-send-btn"),
 
+  totalVotesPill: document.getElementById("total-votes-pill"),
+  jumpSuggestBtn: document.getElementById("jump-suggest-btn"),
+  shareVoteBtn: document.getElementById("share-vote-btn"),
   topicsList: document.getElementById("topics-list"),
+  suggestCard: document.getElementById("suggest-card"),
   proposeForm: document.getElementById("propose-form"),
   proposeTitle: document.getElementById("propose-title"),
   proposeCategory: document.getElementById("propose-category"),
   proposeDesc: document.getElementById("propose-desc"),
+  proposeSubmitBtn: document.getElementById("propose-submit-btn"),
 
   mvpStatusPill: document.getElementById("mvp-status-pill"),
   mvpContent: document.getElementById("mvp-content"),
@@ -86,14 +101,29 @@ const el = {
   settingsTimezone: document.getElementById("settings-timezone"),
   settingsLogoutBtn: document.getElementById("settings-logout-btn"),
   settingsDeleteBtn: document.getElementById("settings-delete-btn"),
+
+  deleteModal: document.getElementById("delete-modal"),
+  deleteCancelBtn: document.getElementById("delete-cancel-btn"),
+  deleteConfirmBtn: document.getElementById("delete-confirm-btn"),
 };
 
-function showToast(message) {
-  el.toast.textContent = message;
-  el.toast.classList.remove("hidden");
-  setTimeout(() => {
-    el.toast.classList.add("hidden");
-  }, 4200);
+const pluralRules = new Intl.PluralRules("en");
+function pluralize(count, singular, plural) {
+  return `${count} ${pluralRules.select(count) === "one" ? singular : plural}`;
+}
+
+function dismissToast() {
+  clearTimeout(toastTimer);
+  el.toast.classList.add("hidden");
+}
+
+function showToast(message, type = "error") {
+  clearTimeout(toastTimer);
+  el.toastMessage.textContent = message;
+  el.toast.className = `toast toast-${type}`;
+  if (type !== "error") {
+    toastTimer = setTimeout(dismissToast, 4000);
+  }
 }
 
 function playMessageChime() {
@@ -154,6 +184,8 @@ function setAuthMode(mode) {
   authMode = mode;
   el.loginTabSignin.classList.toggle("active", mode === "login");
   el.loginTabRegister.classList.toggle("active", mode === "register");
+  el.loginTabSignin.setAttribute("aria-selected", String(mode === "login"));
+  el.loginTabRegister.setAttribute("aria-selected", String(mode === "register"));
   el.loginNickGroup.classList.toggle("hidden", mode === "login");
   el.authPanelTitle.textContent =
     mode === "register" ? "Create your Verdict account" : "Login to Verdict";
@@ -165,14 +197,22 @@ function setAuthMode(mode) {
     mode === "register" ? "Sign up with Email" : "Login";
 }
 
+function clearAuthFieldErrors() {
+  el.authErrorBanner.classList.add("hidden");
+  el.loginEmail.removeAttribute("aria-invalid");
+  el.loginPassword.removeAttribute("aria-invalid");
+}
+
 function openAuthForm(mode) {
   setAuthMode(mode);
+  clearAuthFieldErrors();
   el.welcomeSplash.classList.add("hidden");
   el.authFormPanel.classList.remove("hidden");
   el.loginEmail.focus();
 }
 
 function showWelcomeSplash() {
+  clearAuthFieldErrors();
   el.authFormPanel.classList.add("hidden");
   el.welcomeSplash.classList.remove("hidden");
 }
@@ -183,12 +223,26 @@ function switchPage(page) {
   el.pageMvp.classList.toggle("hidden", page !== "mvp");
   el.pageSettings.classList.toggle("hidden", page !== "settings");
 
+  const titles = {
+    arena: "Arena — Verdict",
+    mvp: "MVP — Verdict",
+    settings: "Settings — Verdict",
+  };
+  document.title = titles[page] || "Verdict";
+
   for (const btn of document.querySelectorAll(".dnav-btn, .mnav-btn")) {
-    btn.classList.toggle("active", btn.dataset.page === page);
+    const isActive = btn.dataset.page === page;
+    btn.classList.toggle("active", isActive);
+    if (isActive) {
+      btn.setAttribute("aria-current", "page");
+    } else {
+      btn.removeAttribute("aria-current");
+    }
   }
   if (page === "settings" && latestState?.authenticated) {
     loadSettingsPage();
   }
+  el.mainContent?.focus({ preventScroll: true });
 }
 
 function updateCountdown() {
@@ -248,9 +302,125 @@ async function shareVerdict(context) {
   }
   try {
     await navigator.clipboard.writeText(`${text}\n${url}`);
-    showToast("Invite link copied to clipboard!");
+    showToast("Invite link copied", "success");
   } catch {
-    showToast(`Share URL: ${url}`);
+    showToast(`Share URL: ${url}`, "info");
+  }
+}
+
+function buildMessageCard(msg, isMvp, animateEnter) {
+  const card = document.createElement("article");
+  card.dataset.msgId = msg.id;
+  card.className = `msg-card${msg.isMine ? " is-mine" : ""}${isMvp ? " is-mvp" : ""}${animateEnter ? " msg-enter" : ""}`;
+
+  const header = document.createElement("div");
+  header.className = "msg-header";
+
+  const author = document.createElement("div");
+  author.className = "msg-author";
+  author.appendChild(makeAvatar(msg.nickname, msg.avatarColor));
+
+  const nameSpan = document.createElement("span");
+  nameSpan.className = "msg-author-name";
+  nameSpan.textContent = msg.isMine ? `${msg.nickname} (You)` : msg.nickname;
+  author.appendChild(nameSpan);
+
+  const mvpCountBadge = document.createElement("span");
+  mvpCountBadge.className = "badge badge-amber msg-mvp-count-badge hidden";
+  author.appendChild(mvpCountBadge);
+
+  const mvpTag = document.createElement("span");
+  mvpTag.className = "badge badge-live msg-leading-badge hidden";
+  mvpTag.textContent = "LEADING TODAY";
+  author.appendChild(mvpTag);
+
+  const timeSpan = document.createElement("span");
+  timeSpan.className = "msg-time tabular-nums";
+  timeSpan.textContent = formatTime(msg.createdAt);
+
+  header.append(author, timeSpan);
+
+  const body = document.createElement("p");
+  body.className = "msg-text";
+  body.textContent = msg.text;
+
+  const actions = document.createElement("div");
+  actions.className = "msg-actions";
+
+  const thumbsBtn = document.createElement("button");
+  thumbsBtn.type = "button";
+  thumbsBtn.className = "thumbs-btn tabular-nums";
+  if (msg.isMine) {
+    thumbsBtn.disabled = true;
+    thumbsBtn.title = "You cannot thumbs-up your own statement";
+  } else {
+    thumbsBtn.addEventListener("click", async () => {
+      if (thumbsBtn.dataset.pending === "1") return;
+      thumbsBtn.dataset.pending = "1";
+      try {
+        await api(`/api/messages/${encodeURIComponent(msg.id)}/thumbs-up`, {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        delete thumbsBtn.dataset.pending;
+      }
+    });
+  }
+
+  const hint = document.createElement("span");
+  hint.className = "muted tiny";
+  hint.textContent = msg.isMine ? "Your statement" : "Vote best point";
+
+  actions.append(thumbsBtn, hint);
+  card.append(header, body, actions);
+  updateMessageCard(card, msg, isMvp);
+  return card;
+}
+
+function updateMessageCard(card, msg, isMvp) {
+  card.classList.toggle("is-mine", Boolean(msg.isMine));
+  card.classList.toggle("is-mvp", Boolean(isMvp));
+
+  const avatar = card.querySelector(".avatar-dot");
+  if (avatar) {
+    avatar.style.backgroundColor = msg.avatarColor || "#f5a524";
+    avatar.textContent = (msg.nickname || "?").slice(0, 2).toUpperCase();
+  }
+
+  const nameSpan = card.querySelector(".msg-author-name");
+  if (nameSpan) {
+    nameSpan.textContent = msg.isMine ? `${msg.nickname} (You)` : msg.nickname;
+  }
+
+  const mvpCountBadge = card.querySelector(".msg-mvp-count-badge");
+  if (mvpCountBadge) {
+    if (msg.authorMvpCount && msg.authorMvpCount > 0) {
+      mvpCountBadge.textContent = `👑 ${msg.authorMvpCount}× MVP`;
+      mvpCountBadge.classList.remove("hidden");
+    } else {
+      mvpCountBadge.classList.add("hidden");
+    }
+  }
+
+  const leadingBadge = card.querySelector(".msg-leading-badge");
+  if (leadingBadge) {
+    leadingBadge.classList.toggle("hidden", !isMvp);
+  }
+
+  const thumbsBtn = card.querySelector(".thumbs-btn");
+  if (thumbsBtn) {
+    thumbsBtn.classList.toggle("upvoted", Boolean(msg.hasUpvoted));
+    thumbsBtn.textContent = `👍 ${msg.thumbsUp}`;
+    if (!msg.isMine) {
+      thumbsBtn.setAttribute("aria-pressed", String(Boolean(msg.hasUpvoted)));
+      thumbsBtn.setAttribute(
+        "aria-label",
+        `${msg.hasUpvoted ? "Remove thumbs up from" : "Give thumbs up to"} ${msg.nickname}, currently ${msg.thumbsUp}`
+      );
+    }
   }
 }
 
@@ -258,22 +428,25 @@ function renderChat(state) {
   const { activeSession, messages, liveMvp } = state;
   if (!activeSession) return;
 
-  const prevScrollTop = el.chatFeed.scrollTop;
-  const prevScrollHeight = el.chatFeed.scrollHeight;
+  const sessionKey = `${activeSession.dateKey}:${activeSession.topicId}`;
+  if (lastSessionTopicKey !== sessionKey) {
+    lastSessionTopicKey = sessionKey;
+    chatInitialized = false;
+    lastMessageCount = 0;
+    el.chatFeed.replaceChildren();
+  }
+
   const wasNearBottom =
     !chatInitialized ||
-    prevScrollHeight - prevScrollTop - el.chatFeed.clientHeight < 90;
+    el.chatFeed.scrollHeight - el.chatFeed.scrollTop - el.chatFeed.clientHeight < 90;
 
   el.activeTopicCategory.textContent = activeSession.topicCategory;
   el.activeTopicTitle.textContent = activeSession.topicTitle;
   el.activeTopicDesc.textContent = activeSession.topicDescription || "";
-  el.chatMsgCount.textContent = `${messages.length} statement${messages.length === 1 ? "" : "s"} since 5:00 PM`;
+  el.chatMsgCount.textContent = `${pluralize(messages.length, "statement", "statements")} since 5:00 PM`;
 
   const hasNewMessages = lastMessageCount > 0 && messages.length > lastMessageCount;
-  if (
-    state.viewer?.settings?.soundEnabled &&
-    hasNewMessages
-  ) {
+  if (state.viewer?.settings?.soundEnabled && hasNewMessages) {
     const newest = messages[messages.length - 1];
     if (!newest.isMine) {
       playMessageChime();
@@ -281,89 +454,46 @@ function renderChat(state) {
   }
   lastMessageCount = messages.length;
 
-  el.chatFeed.replaceChildren();
   if (messages.length === 0) {
     chatInitialized = true;
     el.newMsgsPill.classList.add("hidden");
-    const empty = document.createElement("div");
-    empty.className = "empty-state";
-    empty.textContent =
-      "No statements yet for today's 5–7 PM debate. Take the opening stance!";
-    el.chatFeed.appendChild(empty);
+    if (!el.chatFeed.querySelector(".empty-state")) {
+      el.chatFeed.replaceChildren();
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent =
+        "No statements yet for today's 5–7 PM debate. Take the opening stance!";
+      el.chatFeed.appendChild(empty);
+    }
     return;
   }
 
+  const existingEmpty = el.chatFeed.querySelector(".empty-state");
+  if (existingEmpty) {
+    existingEmpty.remove();
+  }
+
+  const existingById = new Map();
+  for (const node of el.chatFeed.querySelectorAll(".msg-card[data-msg-id]")) {
+    existingById.set(node.dataset.msgId, node);
+  }
+  const activeIds = new Set(messages.map((m) => m.id));
+  for (const [id, node] of existingById.entries()) {
+    if (!activeIds.has(id)) {
+      node.remove();
+      existingById.delete(id);
+    }
+  }
+
   for (const msg of messages) {
-    const card = document.createElement("article");
-    const isMvp = liveMvp && liveMvp.messageId === msg.id && msg.thumbsUp > 0;
-    card.className = `msg-card${msg.isMine ? " is-mine" : ""}${isMvp ? " is-mvp" : ""}`;
-
-    const header = document.createElement("div");
-    header.className = "msg-header";
-
-    const author = document.createElement("div");
-    author.className = "msg-author";
-    author.appendChild(makeAvatar(msg.nickname, msg.avatarColor));
-
-    const nameSpan = document.createElement("span");
-    nameSpan.textContent = msg.isMine ? `${msg.nickname} (You)` : msg.nickname;
-    author.appendChild(nameSpan);
-
-    // Author's historical MVP count badge (only shown if author opted ON in Settings)
-    if (msg.authorMvpCount && msg.authorMvpCount > 0) {
-      const mvpCountBadge = document.createElement("span");
-      mvpCountBadge.className = "badge badge-amber";
-      mvpCountBadge.textContent = `👑 ${msg.authorMvpCount}× MVP`;
-      author.appendChild(mvpCountBadge);
-    }
-
-    if (isMvp) {
-      const mvpTag = document.createElement("span");
-      mvpTag.className = "badge badge-live";
-      mvpTag.textContent = "LEADING TODAY";
-      author.appendChild(mvpTag);
-    }
-
-    const timeSpan = document.createElement("span");
-    timeSpan.className = "msg-time";
-    timeSpan.textContent = formatTime(msg.createdAt);
-
-    header.append(author, timeSpan);
-
-    const body = document.createElement("p");
-    body.className = "msg-text";
-    body.textContent = msg.text;
-
-    const actions = document.createElement("div");
-    actions.className = "msg-actions";
-
-    const thumbsBtn = document.createElement("button");
-    thumbsBtn.type = "button";
-    thumbsBtn.className = `thumbs-btn${msg.hasUpvoted ? " upvoted" : ""}`;
-    thumbsBtn.textContent = `👍 ${msg.thumbsUp}`;
-    if (msg.isMine) {
-      thumbsBtn.disabled = true;
-      thumbsBtn.title = "You cannot thumbs-up your own statement";
+    const isMvp = Boolean(liveMvp && liveMvp.messageId === msg.id && msg.thumbsUp > 0);
+    const existing = existingById.get(msg.id);
+    if (existing) {
+      updateMessageCard(existing, msg, isMvp);
     } else {
-      thumbsBtn.addEventListener("click", async () => {
-        try {
-          await api(`/api/messages/${encodeURIComponent(msg.id)}/thumbs-up`, {
-            method: "POST",
-            body: JSON.stringify({}),
-          });
-        } catch (err) {
-          showToast(err.message);
-        }
-      });
+      const card = buildMessageCard(msg, isMvp, chatInitialized);
+      el.chatFeed.appendChild(card);
     }
-
-    const hint = document.createElement("span");
-    hint.className = "muted tiny";
-    hint.textContent = msg.isMine ? "Your statement" : "Vote best point";
-
-    actions.append(thumbsBtn, hint);
-    card.append(header, body, actions);
-    el.chatFeed.appendChild(card);
   }
 
   chatInitialized = true;
@@ -371,22 +501,21 @@ function renderChat(state) {
     forceScrollToBottom = false;
     el.chatFeed.scrollTop = el.chatFeed.scrollHeight;
     el.newMsgsPill.classList.add("hidden");
-  } else {
-    el.chatFeed.scrollTop = prevScrollTop;
-    if (hasNewMessages) {
-      el.newMsgsPill.classList.remove("hidden");
-    }
+  } else if (hasNewMessages) {
+    el.newMsgsPill.classList.remove("hidden");
   }
 }
 
 function renderTopics(state) {
-  el.totalVotesPill.textContent = `${state.totalTopicVotes || 0} total vote${(state.totalTopicVotes || 0) === 1 ? "" : "s"}`;
+  const totalVotes = state.totalTopicVotes || 0;
+  el.totalVotesPill.textContent = pluralize(totalVotes, "vote", "votes");
   const maxVotes = Math.max(1, ...state.topics.map((t) => t.votes));
   el.topicsList.replaceChildren();
 
   state.topics.forEach((topic, idx) => {
     const card = document.createElement("div");
-    card.className = `topic-card${idx === 0 ? " leading" : ""}${topic.hasVoted ? " voted" : ""}`;
+    card.setAttribute("role", "listitem");
+    card.className = `topic-card${idx === 0 && topic.votes > 0 ? " leading" : ""}${topic.hasVoted ? " voted" : ""}`;
 
     const info = document.createElement("div");
     info.className = "topic-info";
@@ -399,7 +528,7 @@ function renderTopics(state) {
     catTag.textContent = topic.category;
     meta.appendChild(catTag);
 
-    if (idx === 0) {
+    if (idx === 0 && topic.votes > 0) {
       const leadTag = document.createElement("span");
       leadTag.className = "badge badge-amber";
       leadTag.textContent = "#1 LEADING";
@@ -422,7 +551,7 @@ function renderTopics(state) {
     barTrack.className = "vote-bar-track";
     const barFill = document.createElement("div");
     barFill.className = "vote-bar-fill";
-    barFill.style.width = `${Math.round((topic.votes / maxVotes) * 100)}%`;
+    barFill.style.width = totalVotes > 0 ? `${Math.round((topic.votes / maxVotes) * 100)}%` : "0%";
     barTrack.appendChild(barFill);
 
     info.append(meta, title, desc, barTrack);
@@ -431,25 +560,33 @@ function renderTopics(state) {
     action.className = "vote-action";
 
     const count = document.createElement("span");
-    count.className = "vote-count";
+    count.className = "vote-count tabular-nums";
     count.textContent = `${topic.votes}`;
+
+    const pct = document.createElement("span");
+    pct.className = "vote-pct tabular-nums";
+    pct.textContent = totalVotes > 0 ? `${Math.round((topic.votes / totalVotes) * 100)}%` : "0%";
 
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `vote-btn${topic.hasVoted ? " voted" : ""}`;
+    btn.setAttribute("aria-pressed", String(Boolean(topic.hasVoted)));
     btn.textContent = topic.hasVoted ? "✓ Voted" : "Vote";
     btn.addEventListener("click", async () => {
+      btn.disabled = true;
       try {
         await api("/api/topics/vote", {
           method: "POST",
           body: JSON.stringify({ topicId: topic.id }),
         });
       } catch (err) {
-        showToast(err.message);
+        showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
       }
     });
 
-    action.append(count, btn);
+    action.append(count, pct, btn);
     card.append(info, action);
     el.topicsList.appendChild(card);
   });
@@ -494,6 +631,7 @@ function renderMvpPage(state) {
 
     const score = document.createElement("strong");
     score.style.color = "var(--amber)";
+    score.className = "tabular-nums";
     score.textContent = `👍 ${activeMvp.thumbsUp} Thumbs Up`;
 
     el.mvpContent.append(row, topicEl, quote, score);
@@ -526,6 +664,7 @@ function renderMvpPage(state) {
       const score = document.createElement("span");
       score.style.color = "var(--amber)";
       score.style.fontWeight = "700";
+      score.className = "tabular-nums";
       score.textContent = `👍 ${entry.bestStatementThumbsUp}`;
 
       row.append(left, score);
@@ -564,14 +703,21 @@ function renderMvpPage(state) {
   }
 }
 
+function updateSettingsAvatarPreview() {
+  const nick = el.settingsNickname.value.trim() || latestState?.viewer?.nickname || "?";
+  el.settingsAvatar.textContent = nick.slice(0, 2).toUpperCase();
+  if (selectedColor) {
+    el.settingsAvatar.style.backgroundColor = selectedColor;
+  }
+}
+
 async function loadSettingsPage() {
   try {
     const s = await api("/api/settings");
     selectedColor = s.avatarColor;
     el.settingsMvpCount.textContent = String(s.mvpCount || 0);
     el.settingsNickname.value = s.nickname;
-    el.settingsAvatar.style.backgroundColor = s.avatarColor;
-    el.settingsAvatar.textContent = s.nickname.slice(0, 2).toUpperCase();
+    updateSettingsAvatarPreview();
     el.settingsShowMvp.checked = s.settings.showMvpCountInChat !== false;
     el.settingsCompact.checked = s.settings.density === "compact";
     el.settingsSound.checked = Boolean(s.settings.soundEnabled);
@@ -584,25 +730,30 @@ async function loadSettingsPage() {
     for (const color of s.avatarColors || []) {
       const swatch = document.createElement("button");
       swatch.type = "button";
+      swatch.setAttribute("role", "radio");
+      swatch.setAttribute("aria-checked", String(color === selectedColor));
+      swatch.setAttribute("aria-label", `Select avatar color ${color}`);
       swatch.className = `swatch${color === selectedColor ? " active" : ""}`;
       swatch.style.backgroundColor = color;
-      swatch.title = color;
       swatch.addEventListener("click", () => {
         selectedColor = color;
-        el.settingsAvatar.style.backgroundColor = color;
+        updateSettingsAvatarPreview();
         for (const node of el.colorSwatches.querySelectorAll(".swatch")) {
-          node.classList.toggle("active", node === swatch);
+          const active = node === swatch;
+          node.classList.toggle("active", active);
+          node.setAttribute("aria-checked", String(active));
         }
       });
       el.colorSwatches.appendChild(swatch);
     }
   } catch (err) {
-    showToast(err.message);
+    showToast(err.message, "error");
   }
 }
 
 function renderState(state) {
   latestState = state;
+  el.bootLoader.classList.add("hidden");
   const authed = Boolean(state.authenticated && state.viewer);
 
   el.loginPage.classList.toggle("hidden", authed);
@@ -657,15 +808,72 @@ function checkAuthUrlErrors() {
   window.history.replaceState({}, document.title, "/");
 }
 
+function openDeleteModal() {
+  if (typeof el.deleteModal.showModal === "function") {
+    el.deleteModal.showModal();
+  } else {
+    el.deleteModal.setAttribute("open", "");
+  }
+  el.deleteCancelBtn.focus();
+}
+
+function closeDeleteModal() {
+  if (typeof el.deleteModal.close === "function" && el.deleteModal.open) {
+    el.deleteModal.close();
+  } else {
+    el.deleteModal.removeAttribute("open");
+  }
+  el.settingsDeleteBtn.focus();
+}
+
+el.toastCloseBtn.addEventListener("click", dismissToast);
 el.showLoginBtn.addEventListener("click", () => openAuthForm("login"));
 el.showSignupBtn.addEventListener("click", () => openAuthForm("register"));
 el.backToWelcomeBtn.addEventListener("click", showWelcomeSplash);
 el.loginTabSignin.addEventListener("click", () => setAuthMode("login"));
 el.loginTabRegister.addEventListener("click", () => setAuthMode("register"));
 
+for (const tabBtn of [el.loginTabSignin, el.loginTabRegister]) {
+  tabBtn.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const nextTab = tabBtn === el.loginTabSignin ? el.loginTabRegister : el.loginTabSignin;
+      setAuthMode(nextTab === el.loginTabRegister ? "register" : "login");
+      nextTab.focus();
+    }
+  });
+}
+
+el.togglePasswordBtn.addEventListener("click", () => {
+  const isPassword = el.loginPassword.type === "password";
+  el.loginPassword.type = isPassword ? "text" : "password";
+  el.togglePasswordBtn.textContent = isPassword ? "Hide" : "Show";
+  el.togglePasswordBtn.setAttribute("aria-pressed", String(isPassword));
+  el.togglePasswordBtn.setAttribute("aria-label", isPassword ? "Hide password" : "Show password");
+});
+
 el.loginForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  el.authErrorBanner.classList.add("hidden");
+  clearAuthFieldErrors();
+
+  if (!el.loginEmail.checkValidity()) {
+    el.loginEmail.setAttribute("aria-invalid", "true");
+    el.authErrorBanner.textContent = "Enter a valid email address such as you@gmail.com.";
+    el.authErrorBanner.classList.remove("hidden");
+    el.loginEmail.focus();
+    return;
+  }
+  if (!el.loginPassword.checkValidity()) {
+    el.loginPassword.setAttribute("aria-invalid", "true");
+    el.authErrorBanner.textContent = "Use a password with at least 8 characters.";
+    el.authErrorBanner.classList.remove("hidden");
+    el.loginPassword.focus();
+    return;
+  }
+
+  const prevLabel = el.loginSubmitBtn.textContent;
+  el.loginSubmitBtn.disabled = true;
+  el.loginSubmitBtn.textContent = authMode === "register" ? "Verifying email…" : "Signing in…";
   try {
     const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
     const payload = {
@@ -683,6 +891,16 @@ el.loginForm.addEventListener("submit", async (e) => {
   } catch (err) {
     el.authErrorBanner.textContent = err.message;
     el.authErrorBanner.classList.remove("hidden");
+    if (/password/i.test(err.message)) {
+      el.loginPassword.setAttribute("aria-invalid", "true");
+      el.loginPassword.focus();
+    } else {
+      el.loginEmail.setAttribute("aria-invalid", "true");
+      el.loginEmail.focus();
+    }
+  } finally {
+    el.loginSubmitBtn.disabled = false;
+    el.loginSubmitBtn.textContent = prevLabel;
   }
 });
 
@@ -713,13 +931,26 @@ el.chatFeed.addEventListener("scroll", () => {
   }
 });
 
+el.chatInput.addEventListener("input", () => {
+  const len = el.chatInput.value.length;
+  el.chatCharCount.textContent = `${len}/500`;
+  el.chatCharCount.classList.toggle("hidden", len < 350);
+  el.chatCharCount.classList.toggle("near-limit", len >= 450);
+});
+
 el.shareLiveBtn.addEventListener("click", () => shareVerdict("live"));
 el.shareVoteBtn.addEventListener("click", () => shareVerdict("vote"));
+el.jumpSuggestBtn.addEventListener("click", () => {
+  el.suggestCard.scrollIntoView({ behavior: "smooth" });
+  el.proposeTitle.focus();
+});
 
 el.chatForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = el.chatInput.value.trim();
   if (!text) return;
+  el.chatSendBtn.disabled = true;
+  el.chatSendBtn.textContent = "Sending…";
   try {
     forceScrollToBottom = true;
     await api("/api/messages", {
@@ -727,14 +958,20 @@ el.chatForm.addEventListener("submit", async (e) => {
       body: JSON.stringify({ text }),
     });
     el.chatInput.value = "";
+    el.chatCharCount.classList.add("hidden");
   } catch (err) {
     forceScrollToBottom = false;
-    showToast(err.message);
+    showToast(err.message, "error");
+  } finally {
+    el.chatSendBtn.disabled = false;
+    el.chatSendBtn.textContent = "Send";
   }
 });
 
 el.proposeForm.addEventListener("submit", async (e) => {
   e.preventDefault();
+  el.proposeSubmitBtn.disabled = true;
+  el.proposeSubmitBtn.textContent = "Submitting…";
   try {
     await api("/api/topics/propose", {
       method: "POST",
@@ -746,23 +983,34 @@ el.proposeForm.addEventListener("submit", async (e) => {
     });
     el.proposeTitle.value = "";
     el.proposeDesc.value = "";
-    showToast("Topic suggested and voted!");
+    showToast("Topic suggested and voted", "success");
   } catch (err) {
-    showToast(err.message);
+    showToast(err.message, "error");
+  } finally {
+    el.proposeSubmitBtn.disabled = false;
+    el.proposeSubmitBtn.textContent = "Suggest & Vote";
   }
 });
 
+el.settingsNickname.addEventListener("input", updateSettingsAvatarPreview);
+
 el.settingsRerollBtn.addEventListener("click", async () => {
+  el.settingsRerollBtn.disabled = true;
   try {
     const res = await api("/api/session/reroll", { method: "POST", body: JSON.stringify({}) });
     el.settingsNickname.value = res.viewer.nickname;
-    el.settingsAvatar.textContent = res.viewer.nickname.slice(0, 2).toUpperCase();
+    updateSettingsAvatarPreview();
+    showToast(`Nickname updated to ${res.viewer.nickname}`, "success");
   } catch (err) {
-    showToast(err.message);
+    showToast(err.message, "error");
+  } finally {
+    el.settingsRerollBtn.disabled = false;
   }
 });
 
 el.settingsSaveBtn.addEventListener("click", async () => {
+  el.settingsSaveBtn.disabled = true;
+  el.settingsSaveBtn.textContent = "Saving…";
   try {
     const saved = await api("/api/settings", {
       method: "POST",
@@ -776,10 +1024,14 @@ el.settingsSaveBtn.addEventListener("click", async () => {
         },
       }),
     });
-    el.settingsAvatar.textContent = saved.nickname.slice(0, 2).toUpperCase();
-    showToast("Settings saved!");
+    el.settingsNickname.value = saved.nickname;
+    updateSettingsAvatarPreview();
+    showToast("Settings saved", "success");
   } catch (err) {
-    showToast(err.message);
+    showToast(err.message, "error");
+  } finally {
+    el.settingsSaveBtn.disabled = false;
+    el.settingsSaveBtn.textContent = "Save Settings";
   }
 });
 
@@ -787,26 +1039,43 @@ el.settingsLogoutBtn.addEventListener("click", async () => {
   try {
     await api("/api/auth/logout", { method: "POST", body: JSON.stringify({}) });
     showWelcomeSplash();
+    switchPage("arena");
     const next = await api("/api/state");
     renderState(next);
     connectStream();
   } catch (err) {
-    showToast(err.message);
+    showToast(err.message, "error");
   }
 });
 
-el.settingsDeleteBtn.addEventListener("click", async () => {
-  if (!window.confirm("Permanently delete your account, statements, and votes?")) {
-    return;
+el.settingsDeleteBtn.addEventListener("click", openDeleteModal);
+el.deleteCancelBtn.addEventListener("click", closeDeleteModal);
+el.deleteModal.addEventListener("click", (e) => {
+  if (e.target === el.deleteModal) {
+    closeDeleteModal();
   }
+});
+el.deleteModal.addEventListener("cancel", (e) => {
+  e.preventDefault();
+  closeDeleteModal();
+});
+
+el.deleteConfirmBtn.addEventListener("click", async () => {
+  el.deleteConfirmBtn.disabled = true;
+  el.deleteConfirmBtn.textContent = "Deleting…";
   try {
     await api("/api/account", { method: "DELETE" });
+    closeDeleteModal();
     showWelcomeSplash();
+    switchPage("arena");
     const next = await api("/api/state");
     renderState(next);
     connectStream();
   } catch (err) {
-    showToast(err.message);
+    showToast(err.message, "error");
+  } finally {
+    el.deleteConfirmBtn.disabled = false;
+    el.deleteConfirmBtn.textContent = "Delete account";
   }
 });
 
@@ -820,20 +1089,28 @@ for (const btn of el.previewControls.querySelectorAll(".chip-btn")) {
         body: JSON.stringify({ mode }),
       });
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, "error");
     }
   });
 }
 
-(async () => {
+async function bootApp() {
+  el.bootRetryBtn.classList.add("hidden");
+  el.bootStatusText.textContent = "Entering Verdict…";
   try {
     checkAuthUrlErrors();
     setAuthMode("login");
     const initial = await api("/api/state");
     renderState(initial);
     connectStream();
-    countdownTimer = setInterval(updateCountdown, 1000);
+    if (!countdownTimer) {
+      countdownTimer = setInterval(updateCountdown, 1000);
+    }
   } catch (err) {
-    showToast(err.message);
+    el.bootStatusText.textContent = `Unable to connect (${err.message})`;
+    el.bootRetryBtn.classList.remove("hidden");
   }
-})();
+}
+
+el.bootRetryBtn.addEventListener("click", bootApp);
+bootApp();
