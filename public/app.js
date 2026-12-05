@@ -175,7 +175,7 @@ function formatTime(iso) {
 function makeAvatar(nickname, color) {
   const span = document.createElement("span");
   span.className = "avatar-dot";
-  span.style.backgroundColor = color || "#f5a524";
+  span.style.backgroundColor = color || "#1d6f72";
   span.textContent = (nickname || "?").slice(0, 2).toUpperCase();
   return span;
 }
@@ -254,16 +254,16 @@ function updateCountdown() {
   el.votingCountdown.textContent = formatted;
 
   if (latestState.clock.isChatOpen) {
-    el.authSchedulePill.textContent = `🟢 LIVE 5–7 PM • ${formatted}`;
+    el.authSchedulePill.textContent = `Live 5–7 PM (${formatted})`;
   } else {
-    el.authSchedulePill.textContent = `🔒 Voting • 5 PM in ${formatted}`;
+    el.authSchedulePill.textContent = `Voting open (5 PM in ${formatted})`;
   }
 }
 
 function renderTopbar(state) {
   const { clock, viewer } = state;
   el.phaseDot.classList.toggle("live", clock.isChatOpen);
-  el.phaseLabel.textContent = clock.isChatOpen ? "LIVE 5–7 PM" : "VOTING OPEN";
+  el.phaseLabel.textContent = clock.isChatOpen ? "Live 5–7 PM" : "Voting open";
   el.mnavArenaLabel.textContent = clock.isChatOpen ? "Chat" : "Vote";
 
   if (viewer) {
@@ -326,12 +326,12 @@ function buildMessageCard(msg, isMvp, animateEnter) {
   author.appendChild(nameSpan);
 
   const mvpCountBadge = document.createElement("span");
-  mvpCountBadge.className = "badge badge-amber msg-mvp-count-badge hidden";
+  mvpCountBadge.className = "badge badge-gold msg-mvp-count-badge hidden";
   author.appendChild(mvpCountBadge);
 
   const mvpTag = document.createElement("span");
   mvpTag.className = "badge badge-live msg-leading-badge hidden";
-  mvpTag.textContent = "LEADING TODAY";
+  mvpTag.textContent = "Leading today";
   author.appendChild(mvpTag);
 
   const timeSpan = document.createElement("span");
@@ -386,7 +386,7 @@ function updateMessageCard(card, msg, isMvp) {
 
   const avatar = card.querySelector(".avatar-dot");
   if (avatar) {
-    avatar.style.backgroundColor = msg.avatarColor || "#f5a524";
+    avatar.style.backgroundColor = msg.avatarColor || "#1d6f72";
     avatar.textContent = (msg.nickname || "?").slice(0, 2).toUpperCase();
   }
 
@@ -530,8 +530,8 @@ function renderTopics(state) {
 
     if (idx === 0 && topic.votes > 0) {
       const leadTag = document.createElement("span");
-      leadTag.className = "badge badge-amber";
-      leadTag.textContent = "#1 LEADING";
+      leadTag.className = "badge badge-accent";
+      leadTag.textContent = "Leading";
       meta.appendChild(leadTag);
     }
 
@@ -599,7 +599,7 @@ function renderMvpPage(state) {
     ? state.activeSession?.topicTitle
     : state.latestMvpOfTheDay?.topicTitle;
 
-  el.mvpStatusPill.textContent = state.clock.isChatOpen ? "LIVE LEADER" : "MVP OF THE DAY";
+  el.mvpStatusPill.textContent = state.clock.isChatOpen ? "Live leader" : "MVP of the day";
 
   if (!activeMvp) {
     const p = document.createElement("p");
@@ -630,7 +630,7 @@ function renderMvpPage(state) {
     quote.textContent = `"${statement}"`;
 
     const score = document.createElement("strong");
-    score.style.color = "var(--amber)";
+    score.style.color = "var(--teal)";
     score.className = "tabular-nums";
     score.textContent = `👍 ${activeMvp.thumbsUp} Thumbs Up`;
 
@@ -653,7 +653,7 @@ function renderMvpPage(state) {
 
       const rank = document.createElement("span");
       rank.style.fontWeight = "800";
-      rank.style.color = "var(--amber)";
+      rank.style.color = "var(--teal)";
       rank.textContent = `#${idx + 1}`;
 
       const name = document.createElement("span");
@@ -662,7 +662,7 @@ function renderMvpPage(state) {
       left.append(rank, makeAvatar(entry.nickname, entry.avatarColor), name);
 
       const score = document.createElement("span");
-      score.style.color = "var(--amber)";
+      score.style.color = "var(--teal)";
       score.style.fontWeight = "700";
       score.className = "tabular-nums";
       score.textContent = `👍 ${entry.bestStatementThumbsUp}`;
